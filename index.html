@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Four-way dictionary</title>
+<meta name="claude:search" content="An offline dictionary for English, Arabic, Japanese and French. Type a word in any of the four languages and see it in the other three, with furigana over Japanese kanji, romanization, and French gender. Works without internet once loaded and can be added to the iPhone home screen like an app.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Dictionary">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#0a5cff">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+/* VOICE: quick reference tool, calm and exact
+   IDEA: a pocket phrasebook page: one meaning, four languages stacked
+   PICTURE: the result cards, Japanese set large with furigana
+   COLOUR and TYPE: white, ink, signal blue; system fonts so it works offline
+   LAYOUT: one column, search pinned at the top */
+:root{color-scheme:light dark;--bg:light-dark(#f4f5f7,#0f1115);--card:light-dark(#fff,#181b22);--ink:light-dark(#14161b,#eceef2);--mute:light-dark(#5d6270,#9aa0ad);--line:light-dark(#e1e4ea,#2a2f3a);--acc:light-dark(#0a5cff,#6a9dff);--accbg:light-dark(#e8efff,#1a2542)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;overflow-x:clip;-webkit-text-size-adjust:100%}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{position:sticky;top:0;z-index:5;background:var(--bg);padding:calc(env(safe-area-inset-top) + 12px) max(16px,env(safe-area-inset-right)) 10px max(16px,env(safe-area-inset-left));border-bottom:1px solid var(--line)}
+.wrap{max-width:760px;margin:0 auto}
+.row1{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
+h1{font-size:22px;margin:0;font-weight:800;letter-spacing:-.01em}
+.st{font-size:13px;color:var(--mute)}.st.ok{color:#0a8a4a}
+.sb{display:flex;gap:8px;margin-top:10px}
+#q{flex:1;font-size:20px;padding:12px 14px;border:1.5px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);min-height:50px}
+#q:focus{border-color:var(--acc);outline:none}
+#x{border:0;background:transparent;color:var(--mute);font-size:22px;width:44px}
+.pills{display:flex;gap:6px;margin-top:10px;overflow-x:auto;scrollbar-width:none}
+.pill{flex:none;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 13px;font-size:14px;min-height:36px}
+.pill[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+.pill.t[aria-pressed=true]{background:var(--accbg);color:var(--acc)}
+.prog{height:3px;background:var(--line);border-radius:3px;margin-top:10px;overflow:hidden}.prog i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+.prog.done{display:none}
+</style>
+<header class="top"><div class="wrap">
+  <div class="row1"><h1>Four-way dictionary</h1><span class="st" id="st">Loading dictionary…</span></div>
+  <div class="sb"><input id="q" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type a word: English, عربي, 日本語, français" enterkeyhint="search"><button id="x" aria-label="Clear">×</button></div>
+  <div class="pills" id="pills">
+    <button class="pill" data-m="auto" aria-pressed="true">Auto</button>
+    <button class="pill" data-m="en" aria-pressed="false">English</button>
+    <button class="pill" data-m="ar" aria-pressed="false">العربية</button>
+    <button class="pill" data-m="ja" aria-pressed="false">日本語</button>
+    <button class="pill" data-m="fr" aria-pressed="false">Français</button>
+    <button class="pill t" id="tf" aria-pressed="true">Furigana</button>
+    <button class="pill t" id="tr" aria-pressed="true">Romanization</button>
+  </div>
+  <div class="prog" id="prog"><i id="bar"></i></div>
+</div></header>
+
+<style>
+main{padding:12px max(16px,env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+.sec{font-size:13px;color:var(--mute);font-weight:600;margin:18px 2px 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px;margin-bottom:10px}
+.hd{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin-bottom:6px}
+.hd b{font-size:19px}.pos{font-size:12px;color:var(--acc);background:var(--accbg);border-radius:6px;padding:1px 7px}
+.sense{font-size:14px;color:var(--mute);margin:0 0 8px}
+.ln{display:grid;grid-template-columns:30px minmax(0,1fr);gap:10px;padding:8px 0;border-top:1px solid var(--line);align-items:baseline}
+.ln.me{background:var(--accbg);margin:0 -14px;padding-inline:14px}
+.code{font-size:12px;font-weight:700;color:var(--mute)}
+.ws{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline}
+.w{border:0;background:none;padding:2px 0;text-align:start;font-size:19px}
+.w:active{color:var(--acc)}
+.ar .w{font-size:24px;font-family:"Geeza Pro","SF Arabic","Noto Naskh Arabic",serif}
+.ar .ws{direction:rtl;justify-content:flex-start}
+.ja .w{font-size:26px;line-height:1.9;font-family:"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif}
+rt{font-size:12px;color:var(--acc);font-family:"Hiragino Sans",sans-serif}
+body.nofuri rt{visibility:hidden}
+.rm{display:block;font-size:13px;color:var(--mute);font-style:italic;line-height:1.3}
+body.norom .rm{display:none}
+.g{font-size:11px;color:var(--mute);margin-inline-start:4px;font-style:italic}
+.none{color:var(--mute);font-size:14px}
+.def{font-size:16px;margin:4px 0 0;padding-inline-start:18px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:7px 13px;font-size:15px;min-height:38px}
+.empty{color:var(--mute);text-align:center;padding:30px 10px;font-size:15px}
+.help{font-size:14px;color:var(--mute);line-height:1.6}
+</style>
+<main class="wrap" id="out">
+  <p class="empty">Loading the dictionary for offline use. This happens once.</p>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const out=$('out'),q=$('q'),st=$('st');
+let mode='auto',CORE=null,GL=null,IDX=null,GIDX=null,KEYS=null;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+
+/* ---------- normalizing ---------- */
+const deacc=s=>s.normalize('NFD').replace(/[̀-ͯ]/g,'').normalize('NFC');
+const hira=s=>s.replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-0x60));
+const arN=s=>s.replace(/[ً-ٰٟـ]/g,'').replace(/[أإآٱ]/g,'ا').replace(/ى/g,'ي').replace(/ة/g,'ه').replace(/ؤ/g,'و').replace(/ئ/g,'ي').trim();
+const ART=/^(le |la |les |l'|l’|un |une |des |se |s'|s’|to |a |an |the )/;
+function norm(l,s){
+  s=String(s).trim().toLowerCase();
+  if(l==='ar')return arN(s);
+  if(l==='ja')return hira(s).replace(/[\s・]/g,'');
+  return deacc(s).replace(/\s+/g,' ');
+}
+const reading=r=>r.replace(/\{([^|}]+)\|([^}]+)\}/g,'$2');
+const detect=s=>/[؀-ۿ]/.test(s)?['ar']:/[぀-ヿ㐀-鿿]/.test(s)?['ja']:['en','fr'];
+
+/* ---------- index ---------- */
+const DISP={en:new Map(),fr:new Map(),ar:new Map(),ja:new Map()};
+function add(m,k,i,o){if(!k)return;if(o!==undefined){const d=DISP[m.__l];if(d&&!d.has(k))d.set(k,o)}let a=m.get(k);if(!a)m.set(k,a=[]);if(a[a.length-1]!==i)a.push(i)}
+function buildIndex(){
+  IDX={en:new Map(),fr:new Map(),ar:new Map(),ja:new Map()};
+  for(const l in IDX)IDX[l].__l=l;
+  CORE.forEach((e,i)=>{
+    const en=norm('en',e[0]);add(IDX.en,en,i,e[0]);add(IDX.en,en.replace(ART,''),i);
+    for(const [w] of e[3])add(IDX.ar,norm('ar',w),i,w);
+    for(const [w] of e[4]){const k=norm('fr',w);add(IDX.fr,k,i,w);add(IDX.fr,k.replace(ART,''),i)}
+    for(const [w,r] of e[5]){add(IDX.ja,norm('ja',w),i,w);add(IDX.ja,norm('ja',reading(r)),i,reading(r))}
+  });
+  KEYS={};for(const l in IDX)KEYS[l]=[...IDX[l].keys()].sort();
+  for(const l in IDX)for(const a of IDX[l].values())a.sort((x,y)=>score(y)-score(x));
+}
+function buildGloss(){
+  GIDX={fr:new Map(),ar:new Map(),ja:new Map()};
+  for(const l in GIDX)for(const w in GL[l]){
+    GIDX[l].set(norm(l,w),w);
+    if(l==='ja'){const r=norm('ja',reading(GL.ja[w][0]));if(!GIDX.ja.has(r))GIDX.ja.set(r,w)}
+  }
+}
+const score=i=>{const e=CORE[i];return (e[3].length?1:0)+(e[4].length?1:0)+(e[5].length?1:0)};
+function prefix(l,k,n){
+  const a=KEYS[l];let lo=0,hi=a.length;
+  while(lo<hi){const m=(lo+hi)>>1;if(a[m]<k)lo=m+1;else hi=m}
+  const r=[];for(let i=lo;i<a.length&&r.length<n&&a[i].startsWith(k);i++)if(a[i]!==k){const d=DISP[l].get(a[i])||a[i];if(!r.includes(d))r.push(d)}
+  return r;
+}
+
+/* ---------- rendering ---------- */
+function rubyHTML(r){
+  return esc(r).replace(/\{([^|}]+)\|([^}]+)\}/g,'<ruby>$1<rt>$2</rt></ruby>');
+}
+const cleanRom=s=>String(s||'').normalize('NFD').replace(/[̀́]/g,'').normalize('NFC');
+function card(i,me){
+  const [en,pos,sense,ar,fr,ja]=CORE[i];
+  const row=(l,code,inner)=>`<div class="ln ${l}${me===l?' me':''}"><span class="code">${code}</span><div class="ws">${inner||'<span class="none">—</span>'}</div></div>`;
+  return `<article class="card">
+   <div class="hd"><b>${esc(en)}</b>${pos?`<span class="pos">${esc(pos)}</span>`:''}</div>
+   ${sense?`<p class="sense">${esc(sense)}</p>`:''}
+   ${row('en','EN',`<button class="w" data-s="${esc(en)}">${esc(en)}</button>`)}
+   ${row('ar','AR',ar.map(([w,r])=>`<span><button class="w" data-s="${esc(w)}" lang="ar">${esc(w)}</button>${r?`<span class="rm">${esc(r)}</span>`:''}</span>`).join(''))}
+   ${row('ja','JA',ja.map(([w,r,ro])=>`<span><button class="w" data-s="${esc(w)}" lang="ja">${rubyHTML(r)}</button>${ro?`<span class="rm">${esc(cleanRom(ro))}</span>`:''}</span>`).join(''))}
+   ${row('fr','FR',fr.map(([w,g])=>`<span><button class="w" data-s="${esc(w)}">${esc(w)}</button>${g?`<span class="g">${g==='m'?'masc.':'fem.'}</span>`:''}</span>`).join(''))}
+  </article>`;
+}
+const NAMES={en:'English',fr:'French',ar:'Arabic',ja:'Japanese'};
+function headWord(g){
+  let h=String(g).split(/[;,]/)[0].trim().toLowerCase().replace(ART,'').replace(/[.!?]$/,'');
+  return h;
+}
+
+function search(raw){
+  const s=raw.trim();
+  if(!s){home();return}
+  if(!IDX){out.innerHTML='<p class="empty">Still loading the dictionary…</p>';return}
+  const langs=mode==='auto'?detect(s):[mode];
+  let html='',found=0;
+  for(const l of langs){
+    const k=norm(l,s);
+    let hits=IDX[l].get(k)||(l==='en'||l==='fr'?IDX[l].get(k.replace(ART,'')):null)||[];
+    if(hits.length){
+      found+=hits.length;
+      html+=`<div class="sec">${NAMES[l]}: ${esc(s)}</div>`+hits.slice(0,30).map(i=>card(i,l)).join('');
+    }else if(GL&&GIDX[l]&&GIDX[l].has(k)){
+      const w=GIDX[l].get(k),v=GL[l][w];found++;
+      const head=l==='ja'?rubyHTML(v[0]):esc(l==='ar'?v[0]:w);
+      const gl=(l==='fr'?v:v.slice(1));
+      html+=`<div class="sec">${NAMES[l]}: definition</div><article class="card"><div class="hd"><b class="${l}" lang="${l}" style="font-size:24px">${head}</b></div><ul class="def">${gl.map(g=>`<li>${esc(g)}</li>`).join('')}</ul></article>`;
+      const seen=new Set();
+      for(const g of gl){
+        const h=headWord(g),ids=IDX.en.get(norm('en',h));
+        if(!ids||seen.has(h))continue;seen.add(h);
+        html+=`<div class="sec">Via English “${esc(h)}”</div>`+ids.slice(0,4).map(i=>card(i,'en')).join('');
+      }
+    }
+  }
+  const sug=[];for(const l of langs)for(const p of prefix(l,norm(l,s),found?8:16))sug.push(p);
+  if(sug.length)html+=`<div class="sec">${found?'More words starting with this':'No exact match. Did you mean'}</div><div class="chips">${sug.map(p=>`<button class="chip w" data-s="${esc(p)}">${esc(p)}</button>`).join('')}</div>`;
+  if(!found&&!sug.length)html='<p class="empty">Not in the offline dictionary. Try the base form (for example “eat”, not “eating”).</p>';
+  out.innerHTML=html;
+  if(found)remember(s);
+}
+
+/* ---------- recent ---------- */
+const getR=()=>{try{return JSON.parse(localStorage.getItem('fwd-recent')||'[]')}catch(e){return[]}};
+function remember(s){try{const r=[s,...getR().filter(x=>x!==s)].slice(0,24);localStorage.setItem('fwd-recent',JSON.stringify(r))}catch(e){}}
+function home(){
+  const r=getR();
+  out.innerHTML=(r.length?`<div class="sec">Recent</div><div class="chips">${r.map(x=>`<button class="chip w" data-s="${esc(x)}">${esc(x)}</button>`).join('')}</div>`:'')+
+  `<div class="sec">How it works</div><p class="help">Type a word in English, Arabic, Japanese or French. The language is detected automatically; use the buttons above to force one. Tap any word in a result to look it up. Japanese can be typed in kanji or kana (犬 or いぬ).</p>`;
+}
+
+/* ---------- events ---------- */
+let t=null;
+q.addEventListener('input',()=>{clearTimeout(t);t=setTimeout(()=>search(q.value),180)});
+q.addEventListener('keydown',e=>{if(e.key==='Enter'){clearTimeout(t);search(q.value);q.blur()}});
+$('x').addEventListener('click',()=>{q.value='';home();q.focus()});
+out.addEventListener('click',e=>{const b=e.target.closest('[data-s]');if(!b)return;q.value=b.dataset.s;search(q.value);scrollTo(0,0)});
+$('pills').addEventListener('click',e=>{
+  const b=e.target.closest('.pill');if(!b)return;
+  if(b.dataset.m){mode=b.dataset.m;document.querySelectorAll('[data-m]').forEach(p=>p.setAttribute('aria-pressed',p===b));search(q.value);return}
+  const on=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',on);
+  document.body.classList.toggle(b.id==='tf'?'nofuri':'norom',!on);
+  try{localStorage.setItem('fwd-'+b.id,on?'1':'0')}catch(e){}
+});
+try{for(const id of ['tf','tr'])if(localStorage.getItem('fwd-'+id)==='0')$(id).click()}catch(e){}
+
+/* ---------- loading ---------- */
+const SIZES={core:8493553,gloss:10155875};let got={core:0,gloss:0};
+function prog(){const p=(got.core+got.gloss)/(SIZES.core+SIZES.gloss);$('bar').style.width=Math.min(100,p*100)+'%'}
+async function getJSON(name){
+  const r=await fetch(name+'.json');
+  if(!r.ok)throw new Error(r.status);
+  if(!r.body||!r.body.getReader)return r.json();
+  const rd=r.body.getReader(),parts=[];
+  for(;;){const {done,value}=await rd.read();if(done)break;parts.push(value);got[name]+=value.length;prog()}
+  return JSON.parse(new TextDecoder().decode(await new Blob(parts).arrayBuffer()));
+}
+async function load(){
+  try{
+    CORE=await getJSON('core');buildIndex();
+    st.textContent='Loading extra words…';
+    if(q.value)search(q.value);else home();
+    GL=await getJSON('gloss');buildGloss();
+    $('prog').classList.add('done');
+    if(q.value)search(q.value);
+    status();
+  }catch(e){st.textContent='Could not load the dictionary. Check your connection once, then reopen.';}
+}
+async function status(){
+  let off=false;
+  try{if('caches' in window&&navigator.serviceWorker&&navigator.serviceWorker.controller){off=!!(await caches.match('gloss.json',{ignoreSearch:true}))}}catch(e){}
+  st.textContent=off?'Ready offline ✓':'Ready';st.classList.toggle('ok',off);
+}
+if('serviceWorker' in navigator){
+  try{navigator.serviceWorker.register('sw.js').then(()=>navigator.serviceWorker.ready).then(()=>setTimeout(status,1500)).catch(()=>{})}catch(e){}
+  try{navigator.serviceWorker.addEventListener('controllerchange',()=>setTimeout(status,500))}catch(e){}
+}
+load();
+}
+</script>
+</body>
+</html>
