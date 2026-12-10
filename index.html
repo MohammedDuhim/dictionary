@@ -226,6 +226,14 @@ function card(e){
   }else{
     h=`<div class="hd"><span class="lg">JA</span><span class="hw ja" lang="ja">${rubyHTML(e[4]||w)}</span>${p?`<span class="tag">${esc(p)}</span>`:''}<span class="ics">${exb(w)}${spk('ja',reading(e[4]||w))}</span></div>${e[5]?`<div class="rmh">${esc(cleanRom(e[5]))}</div>`:''}${defs(e[3])}`;
   }
+  if(e._tr){
+    const T=e._tr,own=l;
+    h+='<div style="height:6px"></div>'+
+      (own!=='en'&&T.en.length?`<div class="ln en"><span class="code">EN</span><div class="ws">${T.en.map(([w])=>`<button class="w" data-s="${esc(w)}">${esc(w)}</button>`).join('')}</div>${spk('en',T.en.map(x=>x[0]).join(', '))}</div>`:'')+
+      (own!=='ar'&&T.ar.length?`<div class="ln ar"><span class="code">AR</span><div class="ws">${words('ar',T.ar)}</div>${spk('ar',sayRow('ar',T.ar))}</div>`:'')+
+      (own!=='ja'&&T.ja.length?`<div class="ln ja"><span class="code">JA</span><div class="ws">${words('ja',T.ja)}</div>${spk('ja',sayRow('ja',T.ja))}</div>`:'')+
+      (own!=='fr'&&T.fr.length?`<div class="ln fr"><span class="code">FR</span><div class="ws">${words('fr',T.fr)}</div>${spk('fr',sayRow('fr',T.fr))}</div>`:'');
+  }
   return `<article class="card">${h}</article>`;
 }
 
@@ -270,6 +278,31 @@ function enrich(heads,res){
   }
   res.trans=res.trans.filter(x=>!used.has(x));
 }
+
+function attach(heads,res,k){
+  const tgt=heads.filter(e=>e[0]!=='en'&&e[0]!=='x');
+  if(!tgt.length)return;
+  const hit=x=>norm(x[0])===k||(x.length===3&&x[1]&&norm(reading(x[1]))===k);
+  const used=new Set();
+  const reE=w=>new RegExp('(^|[^\\p{L}])'+w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'([^\\p{L}]|$)','iu');
+  for(const t of res.trans){
+    let blocks,en;
+    if(t[0]==='en'){blocks=t[4].filter(b=>b[1].some(hit)||b[2].some(hit)||b[3].some(hit));en=[t[1]];if(!blocks.length)continue}
+    else{blocks=[['',t[6],t[7],t[8]]];en=t[5].map(x=>x[0])}
+    let c=null;
+    const gl=g=>String(g).toLowerCase().replace(/\s*\(.*?\)\s*/g,' ').trim();
+    c=tgt.find(e=>(e[3]||[]).some(g=>en.some(w=>gl(g)===w.toLowerCase()||gl(g).split(/[,;] */).includes(w.toLowerCase()))));
+    if(!c)try{c=tgt.find(e=>(e[3]||[]).some(g=>en.some(w=>reE(w).test(g))))}catch(x){}
+    c=c||tgt[0];
+    const T=c._tr||(c._tr={en:[],ar:[],fr:[],ja:[]});
+    const add=(l,list)=>{for(const x of list){if(/[(（]/.test(x[0]))continue;const n=norm(x[0]);if(!T[l].some(y=>norm(y[0])===n)&&T[l].length<6)T[l].push(x)}};
+    add('en',en.map(w=>[w]));
+    for(const b of blocks){add('ar',b[1]);add('fr',b[2]);add('ja',b[3])}
+    used.add(t);
+  }
+  res.trans=res.trans.filter(x=>!used.has(x));
+  heads.sort((a,b)=>(b._tr?1:0)-(a._tr?1:0));
+}
 async function search(raw){
   const s=raw.trim();curQ=esc(s);const my=++seq;
   if(!s){home();return}
@@ -304,6 +337,7 @@ async function search(raw){
   }
   if(my!==seq)return;
   enrich(res.head,res);
+  attach(res.head,res,k);
   for(const e of res.head)list.push(['head',e]);
   for(const e of res.trans)list.push(['trans',e]);
   for(const e of res.mean)list.push(['mean',e]);
@@ -334,7 +368,8 @@ function renderAll(){
   const trans=shown.filter(x=>x[0]==='trans').map(x=>x[1]);
   const mean=shown.filter(x=>x[0]==='mean').map(x=>x[1]);
   const mainLang=forms.length?null:(heads[0]&&heads[0][0]);
-  const main=forms.concat(heads.filter(e=>e[0]===mainLang)).slice(0,4);
+  let main=forms.concat(heads.filter(e=>e[0]===mainLang)).slice(0,4);
+  if(!main.length){main=trans.filter(e=>e[0]==='en').slice(0,3);for(const e of main)trans.splice(trans.indexOf(e),1)}
   const other=heads.filter(e=>e[0]!==mainLang&&!forms.includes(e));
   const NAME={en:'English',fr:'French',ar:'Arabic',ja:'Japanese'};
   let h=main.map(card).join('');
