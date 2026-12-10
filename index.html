@@ -87,6 +87,12 @@ body.norom .rm,body.norom .rmh{display:none}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:7px 13px;font-size:15px;min-height:38px}
 .more{width:100%;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:12px;min-height:44px;color:var(--acc);font-weight:600}
+.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:4px 14px;margin-bottom:10px}
+.row{padding:9px 0;border-top:1px solid var(--line);line-height:1.6}.row:first-child{border-top:0}
+.row .lg{margin-inline-end:4px}.w.sm{font-size:17px;font-weight:600;padding:0}.w.sm.ar{font-size:20px}.w.sm.ja{font-size:19px}
+.def1{color:var(--mute);font-size:14.5px}
+.rl{display:inline-block;margin-inline-end:14px}.rl b{font-size:11px;color:var(--mute);margin-inline-end:4px}
+.rel{margin-top:16px}.rel summary{font-size:14px;color:var(--acc);font-weight:600;padding:10px 2px;cursor:pointer;min-height:44px}
 .empty{color:var(--mute);text-align:center;padding:30px 10px;font-size:15px}
 .help{font-size:14px;color:var(--mute);line-height:1.6}
 .save{display:block;width:100%;margin-top:12px;border:0;background:var(--acc);color:#fff;border-radius:12px;padding:13px;font-weight:700;min-height:48px}
@@ -176,8 +182,11 @@ function card(e){
   let h='';
   if(l==='en'){
     h=`<div class="hd"><span class="lg">EN</span><span class="hw">${esc(w)}</span>${p?`<span class="tag">${esc(p)}</span>`:''}</div>${defs(e[3])}`;
-    const blocks=e[4].slice();
-    if(e._extra)blocks.push([e[4].length?'more, from other dictionaries':'',e._extra.ar.slice(0,6),e._extra.fr.slice(0,6),e._extra.ja.slice(0,6)]);
+    const blocks=e[4].map(x=>x.slice());
+    if(e._extra){
+      if(!blocks.length)blocks.push(['',[],[],[]]);
+      const f=blocks[0];f[1]=f[1].concat(e._extra.ar.slice(0,5));f[2]=f[2].concat(e._extra.fr.slice(0,4));f[3]=f[3].concat(e._extra.ja.slice(0,4));
+    }
     for(const [sense,ar,fr,ja] of blocks){
       h+=((blocks.length>1||!e[3].length)&&sense?`<p class="sense">${esc(sense)}</p>`:'<div style="height:8px"></div>')+
         (ar.length?`<div class="ln ar"><span class="code">AR</span><div class="ws">${words('ar',ar)}</div></div>`:'')+
@@ -282,7 +291,7 @@ async function search(raw){
   for(const e of res.mean)list.push(['mean',e]);
   if(guess.length)html+=`<div class="form">Did you also mean ${guess.slice(0,3).map(([c,n])=>`<a data-s="${esc(n)}">${esc(n)}</a>`).join(', ')}?</div>`;
   shown=list;
-  html+=renderList(0);
+  html+=renderAll();
   const sug=[];for(let i=res.p;i<res.rows.length&&sug.length<12;i++){const r=res.rows[i];if(!r[0].startsWith(k))break;if(r[0]!==k)sug.push(r[2]||r[0])}
   if(sug.length)html+=`<div class="sec">Starting with “${esc(s)}”</div><div class="chips">${sug.map(x=>`<button class="chip w" data-s="${esc(x)}">${esc(x)}</button>`).join('')}</div>`;
   if(!list.length&&!sug.length&&!guess.length)html='<p class="empty">Not found in the offline dictionary.</p>';
@@ -290,20 +299,38 @@ async function search(raw){
   if(list.length)remember(s);
 }
 const PAGE=12;let rendered=0;
-function renderList(from){
-  let h='',lastSec='';
-  const lab={head:'Entries',form:'Base form',trans:'Translations',mean:'Words defined as “'+curQ+'”'};
-  for(let i=from;i<Math.min(shown.length,from+PAGE);i++){
-    const [t,e]=shown[i];
-    if(t!==lastSec&&(from===0||i===from)){h+=`<div class="sec">${lab[t]}</div>`;lastSec=t}
-    else if(t!==lastSec){h+=`<div class="sec">${lab[t]}</div>`;lastSec=t}
-    h+=card(e);
+function rowHTML(e){
+  const first=g=>g&&g.length?esc(g[0]):'';
+  const l=e[0];
+  if(l==='x'){
+    const part=(code,html)=>html?`<span class="rl"><b>${code}</b> ${html}</span>`:'';
+    return `<div class="row">${part('EN',e[5].map(([w])=>`<button class="w sm" data-s="${esc(w)}">${esc(w)}</button>`).join(' '))}${part('AR',e[6].map(([w])=>`<button class="w sm ar" data-s="${esc(w)}">${esc(w)}</button>`).join(' '))}${part('JA',e[8].map(([w,r])=>`<button class="w sm ja" data-s="${esc(w)}">${rubyHTML(r)}</button>`).join(' '))}${part('FR',e[7].map(([w])=>`<button class="w sm" data-s="${esc(w)}">${esc(w)}</button>`).join(' '))}</div>`;
   }
-  rendered=Math.min(shown.length,from+PAGE);
-  if(rendered<shown.length)h+=`<button class="more" id="more">Show ${shown.length-rendered} more</button>`;
+  const word=l==='ja'?rubyHTML(e[4]||e[1]):esc(e[1]);
+  return `<div class="row"><span class="lg">${l.toUpperCase()}</span> <button class="w sm ${l==='ar'||l==='ja'?l:''}" data-s="${esc(e[1])}">${word}</button> <span class="def1">${first(e[3])}</span></div>`;
+}
+function renderAll(){
+  const heads=shown.filter(x=>x[0]==='head').map(x=>x[1]);
+  const forms=shown.filter(x=>x[0]==='form').map(x=>x[1]);
+  const trans=shown.filter(x=>x[0]==='trans').map(x=>x[1]);
+  const mean=shown.filter(x=>x[0]==='mean').map(x=>x[1]);
+  const mainLang=forms.length?null:(heads[0]&&heads[0][0]);
+  const main=forms.concat(heads.filter(e=>e[0]===mainLang)).slice(0,4);
+  const other=heads.filter(e=>e[0]!==mainLang&&!forms.includes(e));
+  const NAME={en:'English',fr:'French',ar:'Arabic',ja:'Japanese'};
+  let h=main.map(card).join('');
+  if(heads.filter(e=>e[0]===mainLang).length>4)h+=heads.filter(e=>e[0]===mainLang).slice(4).map(rowHTML).join('');
+  if(other.length){
+    const langs=[...new Set(other.map(e=>e[0]))].map(l=>NAME[l]).join(' and ');
+    h+=`<div class="sec">${mainLang===null?'“'+curQ+'” itself':'Same spelling in '+langs}</div><div class="box">${other.slice(0,8).map(rowHTML).join('')}</div>`;
+  }
+  if(mean.length)h+=`<div class="sec">${main.length?'Other words for “'+curQ+'”':'Words meaning “'+curQ+'”'}</div><div class="box">${mean.slice(0,10).map(rowHTML).join('')}</div>`;
+  if(trans.length){
+    const tr=trans.slice(0,25).map(rowHTML).join('');
+    h+=main.length||mean.length?`<details class="rel"><summary>Related words (${Math.min(trans.length,25)})</summary><div class="box">${tr}</div></details>`:`<div class="sec">Related words</div><div class="box">${tr}</div>`;
+  }
   return h;
 }
-
 /* ---------- recent / home ---------- */
 const getR=()=>{try{return JSON.parse(localStorage.getItem('fwd-recent')||'[]')}catch(e){return[]}};
 function remember(s){try{localStorage.setItem('fwd-recent',JSON.stringify([s,...getR().filter(x=>x!==s)].slice(0,24)))}catch(e){}}
@@ -354,7 +381,6 @@ q.addEventListener('keydown',e=>{if(e.key==='Enter'){clearTimeout(t);search(q.va
 $('x').addEventListener('click',()=>{q.value='';home();q.focus()});
 out.addEventListener('click',e=>{
   if(e.target.id==='save')return saveAll();
-  if(e.target.id==='more'){e.target.outerHTML=renderList(rendered);return}
   const b=e.target.closest('[data-s]');if(!b)return;q.value=b.dataset.s;search(q.value);scrollTo(0,0);
 });
 for(const [id,cls] of [['tf','nofuri'],['tr','norom'],['td','nodef']]){
