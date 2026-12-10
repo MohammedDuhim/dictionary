@@ -93,11 +93,25 @@ body.norom .rm,body.norom .rmh{display:none}
 .def1{color:var(--mute);font-size:14.5px}
 .rl{display:inline-block;margin-inline-end:14px}.rl b{font-size:11px;color:var(--mute);margin-inline-end:4px}
 .rel{margin-top:16px}.rel summary{font-size:14px;color:var(--acc);font-weight:600;padding:10px 2px;cursor:pointer;min-height:44px}
+.hd{position:relative}.ics{margin-inline-start:auto;display:flex;gap:4px}
+.ic{width:36px;height:36px;border:0;border-radius:50%;background:transparent;color:var(--mute);display:inline-flex;align-items:center;justify-content:center;padding:0;flex:none}
+.ic:active,.ic.on{background:var(--accbg);color:var(--acc)}
+.ln{grid-template-columns:28px minmax(0,1fr) 36px}
+.sheet{position:fixed;inset:0;z-index:20;display:none}.sheet.open{display:block}
+.sheet .bg{position:absolute;inset:0;background:rgba(0,0,0,.45)}
+.sheet .pn{position:absolute;left:0;right:0;bottom:0;max-height:82vh;overflow-y:auto;background:var(--bg);border-radius:18px 18px 0 0;padding:14px max(16px,env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+.pn .ph{display:flex;align-items:center;justify-content:space-between;position:sticky;top:-14px;background:var(--bg);padding:6px 0 10px;z-index:1}
+.pn h2{font-size:18px;margin:0}.pn .cl{border:0;background:var(--card);border-radius:50%;width:36px;height:36px;font-size:20px;color:var(--mute)}
+.exs{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:4px 12px;margin-bottom:10px}
+.exl{display:grid;grid-template-columns:26px minmax(0,1fr) 36px;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}.exl:first-child{border-top:0}
+.exl .t{font-size:16px;line-height:1.7}.exl.ar .t{font-size:19px;direction:rtl;text-align:right}.exl.ja .t{font-size:18px;line-height:2}
+.exl mark{background:none;color:var(--acc);font-weight:700}
 .empty{color:var(--mute);text-align:center;padding:30px 10px;font-size:15px}
 .help{font-size:14px;color:var(--mute);line-height:1.6}
 .save{display:block;width:100%;margin-top:12px;border:0;background:var(--acc);color:#fff;border-radius:12px;padding:13px;font-weight:700;min-height:48px}
 </style>
 <main class="wrap" id="out"></main>
+<div class="sheet" id="sheet" aria-hidden="true"><div class="bg" id="sbg"></div><div class="pn" role="dialog" aria-label="Example sentences"><div class="ph"><h2 id="sh">Examples</h2><button class="cl" id="scl" aria-label="Close">×</button></div><div id="sb"></div></div></div>
 
 <script>
 {
@@ -177,11 +191,15 @@ function words(l,list){
   if(l==='ja')return list.map(([w,r,ro])=>`<span><button class="w ja" data-s="${esc(w)}" lang="ja">${rubyHTML(r)}</button>${ro?`<span class="rm">${esc(cleanRom(ro))}</span>`:''}</span>`).join('');
   return list.map(([w,g])=>`<span><button class="w" data-s="${esc(w)}">${esc(w)}</button>${g?`<span class="g">${g==='m'?'masc.':g==='f'?'fem.':esc(g)}</span>`:''}</span>`).join('');
 }
+const ISP='<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>',IEX='<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linejoin="round"/><path d="M8 9h8M8 12.5h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+const spk=(lang,text)=>`<button class="ic" data-say="${esc(text)}" data-lang="${lang}" aria-label="Listen">${ISP}</button>`;
+const exb=w=>`<button class="ic exb" hidden data-ex="${esc(w)}" aria-label="Example sentences">${IEX}</button>`;
+const sayRow=(l,list)=>l==='ja'?list.map(x=>reading(x[1]||x[0])).join('、'):list.map(x=>x[0]).join(l==='ar'?'، ':', ');
 function card(e){
   const [l,w,pos]=e;const p=POS[pos]||pos||'';
   let h='';
   if(l==='en'){
-    h=`<div class="hd"><span class="lg">EN</span><span class="hw">${esc(w)}</span>${p?`<span class="tag">${esc(p)}</span>`:''}</div>${defs(e[3])}`;
+    h=`<div class="hd"><span class="lg">EN</span><span class="hw">${esc(w)}</span>${p?`<span class="tag">${esc(p)}</span>`:''}<span class="ics">${exb(w)}${spk('en',w)}</span></div>${defs(e[3])}`;
     const blocks=e[4].map(x=>x.slice());
     if(e._extra){
       if(!blocks.length)blocks.push(['',[],[],[]]);
@@ -189,9 +207,9 @@ function card(e){
     }
     for(const [sense,ar,fr,ja] of blocks){
       h+=((blocks.length>1||!e[3].length)&&sense?`<p class="sense">${esc(sense)}</p>`:'<div style="height:8px"></div>')+
-        (ar.length?`<div class="ln ar"><span class="code">AR</span><div class="ws">${words('ar',ar)}</div></div>`:'')+
-        (ja.length?`<div class="ln ja"><span class="code">JA</span><div class="ws">${words('ja',ja)}</div></div>`:'')+
-        (fr.length?`<div class="ln fr"><span class="code">FR</span><div class="ws">${words('fr',fr)}</div></div>`:'');
+        (ar.length?`<div class="ln ar"><span class="code">AR</span><div class="ws">${words('ar',ar)}</div>${spk('ar',sayRow('ar',ar))}</div>`:'')+
+        (ja.length?`<div class="ln ja"><span class="code">JA</span><div class="ws">${words('ja',ja)}</div>${spk('ja',sayRow('ja',ja))}</div>`:'')+
+        (fr.length?`<div class="ln fr"><span class="code">FR</span><div class="ws">${words('fr',fr)}</div>${spk('fr',sayRow('fr',fr))}</div>`:'');
     }
   }else if(l==='x'){
     const [,,hw,pos2,sense,en,ar,fr,ja]=e;const p2=POS[pos2]||pos2||'';
@@ -202,11 +220,11 @@ function card(e){
       (ja.length?`<div class="ln ja"><span class="code">JA</span><div class="ws">${words('ja',ja)}</div></div>`:'')+
       (fr.length?`<div class="ln fr"><span class="code">FR</span><div class="ws">${words('fr',fr)}</div></div>`:'');
   }else if(l==='fr'){
-    h=`<div class="hd"><span class="lg">FR</span><span class="hw">${esc(w)}</span>${e[4]?`<span class="g">${e[4]==='m'?'masc.':e[4]==='f'?'fem.':esc(e[4])}</span>`:''}${p?`<span class="tag">${esc(p)}</span>`:''}</div>${defs(e[3])}`;
+    h=`<div class="hd"><span class="lg">FR</span><span class="hw">${esc(w)}</span>${e[4]?`<span class="g">${e[4]==='m'?'masc.':e[4]==='f'?'fem.':esc(e[4])}</span>`:''}${p?`<span class="tag">${esc(p)}</span>`:''}<span class="ics">${exb(w)}${spk('fr',w)}</span></div>${defs(e[3])}`;
   }else if(l==='ar'){
-    h=`<div class="hd"><span class="lg">AR</span><span class="hw ar" lang="ar" dir="rtl">${esc(w)}</span>${e[4]?`<span class="rmh">${esc(e[4])}</span>`:''}${p?`<span class="tag">${esc(p)}</span>`:''}</div>${e[5]?`<div class="rmh" style="font-style:normal">plural: <span class="ar" style="font-size:19px">${esc(e[5])}</span></div>`:''}${defs(e[3])}`;
+    h=`<div class="hd"><span class="lg">AR</span><span class="hw ar" lang="ar" dir="rtl">${esc(w)}</span>${e[4]?`<span class="rmh">${esc(e[4])}</span>`:''}${p?`<span class="tag">${esc(p)}</span>`:''}<span class="ics">${exb(w)}${spk('ar',w)}</span></div>${e[5]?`<div class="rmh" style="font-style:normal">plural: <span class="ar" style="font-size:19px">${esc(e[5])}</span></div>`:''}${defs(e[3])}`;
   }else{
-    h=`<div class="hd"><span class="lg">JA</span><span class="hw ja" lang="ja">${rubyHTML(e[4]||w)}</span>${p?`<span class="tag">${esc(p)}</span>`:''}</div>${e[5]?`<div class="rmh">${esc(cleanRom(e[5]))}</div>`:''}${defs(e[3])}`;
+    h=`<div class="hd"><span class="lg">JA</span><span class="hw ja" lang="ja">${rubyHTML(e[4]||w)}</span>${p?`<span class="tag">${esc(p)}</span>`:''}<span class="ics">${exb(w)}${spk('ja',reading(e[4]||w))}</span></div>${e[5]?`<div class="rmh">${esc(cleanRom(e[5]))}</div>`:''}${defs(e[3])}`;
   }
   return `<article class="card">${h}</article>`;
 }
@@ -296,6 +314,7 @@ async function search(raw){
   if(sug.length)html+=`<div class="sec">Starting with “${esc(s)}”</div><div class="chips">${sug.map(x=>`<button class="chip w" data-s="${esc(x)}">${esc(x)}</button>`).join('')}</div>`;
   if(!list.length&&!sug.length&&!guess.length)html='<p class="empty">Not found in the offline dictionary.</p>';
   out.innerHTML=html;
+  markExamples();
   if(list.length)remember(s);
 }
 const PAGE=12;let rendered=0;
@@ -343,7 +362,7 @@ function home(){
 }
 
 /* ---------- offline saving ---------- */
-function files(){const f=[];for(let i=0;i<META.k.length;i++)f.push(PFX+'k'+i);for(let i=0;i<META.e.length;i++)f.push(PFX+'e'+i);return f.map(x=>x+'.json')}
+function files(){const f=[];for(let i=0;i<META.k.length;i++)f.push(PFX+'k'+i);for(let i=0;i<META.e.length;i++)f.push(PFX+'e'+i);if(XM){for(let i=0;i<XM.k.length;i++)f.push(PFX+'xk'+i);for(let i=0;i<XM.s.length;i++)f.push(PFX+'xs'+i)}return f.map(x=>x+'.json')}
 async function savedCount(){
   if(!('caches' in window))return -1;
   try{const c=await caches.open(DATA);const ks=await c.keys();return ks.length}catch(e){return -1}
@@ -354,7 +373,7 @@ async function offlineBox(){
   const n=await savedCount(),total=files().length;
   if(n<0||!navigator.serviceWorker){box.innerHTML='<p class="help">Offline saving needs the app to be opened from its own website.</p>';return}
   if(n>=total){box.innerHTML='';return}
-  box.innerHTML=`<p class="help">To use it without internet, save the dictionary to this phone once (about 250 MB of storage; the download is smaller).</p><button class="save" id="save">${n?'Continue saving for offline':'Save for offline use'}</button>`;
+  box.innerHTML=`<p class="help">To use it without internet, save the dictionary to this phone once (about 280 MB of storage; the download is smaller).</p><button class="save" id="save">${n?'Continue saving for offline':'Save for offline use'}</button>`;
 }
 async function saveAll(){
   if(saving)return;saving=true;
@@ -374,6 +393,52 @@ async function status(){
   st.textContent=ok?'Ready offline ✓':'Ready (online)';st.classList.toggle('ok',!!ok);
 }
 
+/* ---------- speech ---------- */
+const VL={en:'en-US',ar:'ar-SA',ja:'ja-JP',fr:'fr-FR'};
+function say(text,l,btn){
+  try{
+    const ss=window.speechSynthesis;if(!ss)return;
+    ss.cancel();
+    const u=new SpeechSynthesisUtterance(text);u.lang=VL[l]||l;u.rate=l==='en'?0.95:0.85;
+    const v=ss.getVoices().find(v=>v.lang&&v.lang.replace('_','-').startsWith(VL[l].slice(0,2)));if(v)u.voice=v;
+    if(btn){btn.classList.add('on');u.onend=u.onerror=()=>btn.classList.remove('on')}
+    ss.speak(u);
+  }catch(e){}
+}
+try{speechSynthesis.getVoices()}catch(e){}
+/* ---------- examples ---------- */
+let XM=null;
+async function xmeta(){if(!XM){const r=await fetch('xmeta.json');XM=await r.json()}return XM}
+async function examples(w){
+  const m=await xmeta();const k=norm(w);
+  const i=Math.max(0,bin(m.k,k,x=>x)-(m.k[bin(m.k,k,x=>x)]===k?0:1));
+  const rows=await shard(PFX+'xk'+i);const p=bin(rows,k,r=>r[0]);
+  if(!rows[p]||rows[p][0]!==k)return [];
+  const out=[];for(const id of rows[p][1]){const j=bin(m.s,id+1,x=>x)-1;const sh=await shard(PFX+'xs'+j);out.push(sh[id-m.s[j]])}
+  return out;
+}
+async function markExamples(){
+  for(const b of out.querySelectorAll('.exb[data-ex]')){
+    try{const ex=await examples(b.dataset.ex);if(ex.length)b.hidden=false}catch(e){}
+  }
+}
+function hl(t,w){
+  const e=esc(t);if(!w||!/^[\p{L}' -]+$/u.test(w))return e;
+  try{return e.replace(new RegExp('(^|[^\\p{L}])('+w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\p{L}*)','giu'),'$1<mark>$2</mark>')}catch(x){return e}
+}
+async function openEx(w){
+  $('sh').textContent='Examples: '+w;$('sb').innerHTML='<p class="empty">Loading…</p>';
+  $('sheet').classList.add('open');$('sheet').setAttribute('aria-hidden','false');
+  const ex=await examples(w);
+  $('sb').innerHTML=ex.length?ex.map(([en,ar,ja,fr])=>`<div class="exs">${
+    [['en',en],['ar',ar],['ja',ja],['fr',fr]].filter(x=>x[1]).map(([l,t])=>`<div class="exl ${l}"><span class="code">${l.toUpperCase()}</span><div class="t" lang="${l}">${l==='ja'?rubyHTML(t):hl(t,w)}</div>${spk(l,l==='ja'?reading(t):t)}</div>`).join('')
+  }</div>`).join('')+'<p class="help" style="text-align:center">Sentences from Tatoeba (CC BY 2.0 FR)</p>':'<p class="empty">No example sentences for this word yet.</p>';
+}
+function closeEx(){$('sheet').classList.remove('open');$('sheet').setAttribute('aria-hidden','true');try{speechSynthesis.cancel()}catch(e){}}
+$('sbg').addEventListener('click',closeEx);$('scl').addEventListener('click',closeEx);
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeEx()});
+$('sheet').addEventListener('click',e=>{const b=e.target.closest('[data-say]');if(b)say(b.dataset.say,b.dataset.lang,b)});
+
 /* ---------- events ---------- */
 let t=null;
 q.addEventListener('input',()=>{clearTimeout(t);t=setTimeout(()=>search(q.value),220)});
@@ -381,6 +446,8 @@ q.addEventListener('keydown',e=>{if(e.key==='Enter'){clearTimeout(t);search(q.va
 $('x').addEventListener('click',()=>{q.value='';home();q.focus()});
 out.addEventListener('click',e=>{
   if(e.target.id==='save')return saveAll();
+  const sp=e.target.closest('[data-say]');if(sp){say(sp.dataset.say,sp.dataset.lang,sp);return}
+  const xb=e.target.closest('[data-ex]');if(xb){openEx(xb.dataset.ex);return}
   const b=e.target.closest('[data-s]');if(!b)return;q.value=b.dataset.s;search(q.value);scrollTo(0,0);
 });
 for(const [id,cls] of [['tf','nofuri'],['tr','norom'],['td','nodef']]){
@@ -391,7 +458,7 @@ for(const [id,cls] of [['tf','nofuri'],['tr','norom'],['td','nodef']]){
 
 /* ---------- start ---------- */
 if('serviceWorker' in navigator){try{navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}}
-fetch('meta.json').then(r=>r.json()).then(m=>{META=m;status();if(q.value)search(q.value);else home()})
+fetch('meta.json').then(r=>r.json()).then(async m=>{META=m;try{await xmeta()}catch(e){}status();if(q.value)search(q.value);else home()})
  .catch(()=>{st.textContent='Could not load. Open once with internet.';home()});
 }
 </script>
