@@ -98,13 +98,14 @@ body.norom .rm,body.norom .rmh{display:none}
 const $=id=>document.getElementById(id);
 const out=$('out'),q=$('q'),st=$('st');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
-const DATA='fwd-data-v2';
+const DATA='fwd-data-v3';const PFX='v3';
 let META=null;
 
 /* ---------- normalizing (matches the build script) ---------- */
 const AR=[['أ','ا'],['إ','ا'],['آ','ا'],['ٱ','ا'],['ى','ي'],['ة','ه'],['ؤ','و'],['ئ','ي']];
 function norm(s){
-  s=String(s).normalize('NFC').trim().toLowerCase().replace(/’/g,"'");
+  s=String(s);if(/[\uFB50-\uFDFF\uFE70-\uFEFF]/.test(s))s=s.normalize('NFKC');
+  s=s.normalize('NFC').trim().toLowerCase().replace(/’/g,"'");
   s=s.replace(/[ً-ٰٟـ]/g,'');
   for(const [a,b] of AR)s=s.split(a).join(b);
   s=s.replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-0x60));
@@ -127,14 +128,14 @@ async function shard(name){
 function bin(a,x,f){let lo=0,hi=a.length;while(lo<hi){const m=(lo+hi)>>1;if(f(a[m])<x)lo=m+1;else hi=m}return lo}
 async function rowsAt(k){
   const i=Math.max(0,bin(META.k,k,x=>x)-(META.k[bin(META.k,k,x=>x)]===k?0:1));
-  const rows=await shard('k'+i);return rows;
+  const rows=await shard(PFX+'k'+i);return rows;
 }
 async function lookupKey(k){
   const rows=await rowsAt(k);const p=bin(rows,k,r=>r[0]);
   return {row:rows[p]&&rows[p][0]===k?rows[p]:null,rows,p};
 }
 async function entry(id){
-  const j=bin(META.e,id+1,x=>x)-1;const s=await shard('e'+j);return s[id-META.e[j]];
+  const j=bin(META.e,id+1,x=>x)-1;const s=await shard(PFX+'e'+j);return s[id-META.e[j]];
 }
 
 /* ---------- guessing base forms when nothing matches ---------- */
@@ -175,12 +176,22 @@ function card(e){
   let h='';
   if(l==='en'){
     h=`<div class="hd"><span class="lg">EN</span><span class="hw">${esc(w)}</span>${p?`<span class="tag">${esc(p)}</span>`:''}</div>${defs(e[3])}`;
-    for(const [sense,ar,fr,ja] of e[4]){
-      h+=(e[4].length>1||!e[3].length?`<p class="sense">${esc(sense)}</p>`:'<div style="height:8px"></div>')+
+    const blocks=e[4].slice();
+    if(e._extra)blocks.push([e[4].length?'more, from other dictionaries':'',e._extra.ar.slice(0,6),e._extra.fr.slice(0,6),e._extra.ja.slice(0,6)]);
+    for(const [sense,ar,fr,ja] of blocks){
+      h+=((blocks.length>1||!e[3].length)&&sense?`<p class="sense">${esc(sense)}</p>`:'<div style="height:8px"></div>')+
         (ar.length?`<div class="ln ar"><span class="code">AR</span><div class="ws">${words('ar',ar)}</div></div>`:'')+
         (ja.length?`<div class="ln ja"><span class="code">JA</span><div class="ws">${words('ja',ja)}</div></div>`:'')+
         (fr.length?`<div class="ln fr"><span class="code">FR</span><div class="ws">${words('fr',fr)}</div></div>`:'');
     }
+  }else if(l==='x'){
+    const [,,hw,pos2,sense,en,ar,fr,ja]=e;const p2=POS[pos2]||pos2||'';
+    const mine=['en','ar','fr','ja'].includes(e[1]);
+    h=`<div class="hd"><span class="lg">RELATED</span>${mine?`<span class="hw" style="font-size:17px">${esc(hw)}</span>`:''}${p2?`<span class="tag">${esc(p2)}</span>`:''}</div>${sense?`<p class="sense" style="margin-top:4px">${esc(sense)}</p>`:''}<div style="height:6px"></div>`+
+      (en.length?`<div class="ln en"><span class="code">EN</span><div class="ws">${en.map(([w])=>`<button class="w" data-s="${esc(w)}">${esc(w)}</button>`).join('')}</div></div>`:'')+
+      (ar.length?`<div class="ln ar"><span class="code">AR</span><div class="ws">${words('ar',ar)}</div></div>`:'')+
+      (ja.length?`<div class="ln ja"><span class="code">JA</span><div class="ws">${words('ja',ja)}</div></div>`:'')+
+      (fr.length?`<div class="ln fr"><span class="code">FR</span><div class="ws">${words('fr',fr)}</div></div>`:'');
   }else if(l==='fr'){
     h=`<div class="hd"><span class="lg">FR</span><span class="hw">${esc(w)}</span>${e[4]?`<span class="g">${e[4]==='m'?'masc.':e[4]==='f'?'fem.':esc(e[4])}</span>`:''}${p?`<span class="tag">${esc(p)}</span>`:''}</div>${defs(e[3])}`;
   }else if(l==='ar'){
@@ -196,25 +207,48 @@ let seq=0,shown=[];
 async function resolve(k){
   k=String(k);
   const {row,rows,p}=await lookupKey(k);
-  const res={head:[],trans:[],forms:[],rows,p};
+  const res={head:[],trans:[],mean:[],forms:[],rows,p};
   if(!row)return res;
   for(const ref of row[1]){
     if(typeof ref==='string'){const [lk,lab]=ref.split('|');res.forms.push([lk,lab]);continue}
     const e=await entry(ref);
-    (norm(e[1])===k||(e[0]==='ja'&&norm(reading(e[4]))===k)?res.head:res.trans).push(e);
+    if(e[0]!=='x'&&(norm(e[1])===k||(e[0]==='ja'&&norm(reading(e[4]))===k)))res.head.push(e);
+    else if(e[0]==='en'||e[0]==='x')res.trans.push(e);
+    else res.mean.push(e);
   }
   const ord={en:0,fr:1,ar:2,ja:3};
   const rank=e=>(e[1]===e[1].toLowerCase()?0:4)+(e[0]==='en'?(e[4].length?0:1):2)+(e[2]==='name'?3:0);
   res.head.sort((a,b)=>rank(a)-rank(b)||ord[a[0]]-ord[b[0]]);
-  res.trans.sort((a,b)=>b[4].length-a[4].length);
+  const tw=e=>e[0]==='en'?100+e[4].length:0;res.trans.sort((a,b)=>tw(b)-tw(a));
+  const mo={ar:0,fr:1,ja:2};res.mean.sort((a,b)=>mo[a[0]]-mo[b[0]]);
   return res;
 }
+let curQ='';
+
+function enrich(heads,res){
+  const used=new Set();
+  for(const e of heads){
+    if(e[0]!=='en')continue;
+    const k=norm(e[1]);
+    const have={ar:new Set(),fr:new Set(),ja:new Set()};
+    for(const [,ar,fr,ja] of e[4]){ar.forEach(x=>have.ar.add(norm(x[0])));fr.forEach(x=>have.fr.add(norm(x[0])));ja.forEach(x=>have.ja.add(norm(x[0])))}
+    const ex={ar:[],fr:[],ja:[]};
+    for(const x of res.trans){
+      if(x[0]!=='x'||!x[5].some(w=>norm(w[0])===k))continue;
+      if(x[3]&&e[2]&&x[3]!==e[2]&&!(x[3]==='adj'&&e[2]==='adj'))continue;
+      used.add(x);
+      for(const [l,i] of [['ar',6],['fr',7],['ja',8]])for(const w of x[i]){const n=norm(w[0]);if(!have[l].has(n)){have[l].add(n);ex[l].push(w)}}
+    }
+    if(ex.ar.length||ex.fr.length||ex.ja.length)e._extra=ex;
+  }
+  res.trans=res.trans.filter(x=>!used.has(x));
+}
 async function search(raw){
-  const s=raw.trim();const my=++seq;
+  const s=raw.trim();curQ=esc(s);const my=++seq;
   if(!s){home();return}
   if(!META){out.innerHTML='<p class="empty">Still loading…</p>';return}
   let k=norm(s),res=await resolve(k);
-  if(!res.head.length&&!res.trans.length&&!res.forms.length&&ART.test(k)){const k2=k.replace(ART,'');const r2=await resolve(k2);if(r2.head.length||r2.trans.length||r2.forms.length){k=k2;res=r2}}
+  if(!res.head.length&&!res.trans.length&&!res.mean.length&&!res.forms.length&&ART.test(k)){const k2=k.replace(ART,'');const r2=await resolve(k2);if(r2.head.length||r2.trans.length||r2.mean.length||r2.forms.length){k=k2;res=r2}}
   let guess=[];
   if(!res.head.length&&!res.forms.length){
     for(const c of [...enStems(k),...jaStems(k)]){const r=await resolve(c);if(r.head.length)guess.push([c,r.head[0][1]])}
@@ -228,7 +262,8 @@ async function search(raw){
     forms.push({lk,lab,r,good});
   }
   forms.sort((a,b)=>b.good-a.good);
-  const keepF=forms.filter((f,i)=>i===0||f.good>0).slice(0,3);
+  const ajHead=/[\u0600-\u06ff\u3040-\u9fff]/.test(s)&&res.head.length>0;
+  const keepF=ajHead?[]:forms.filter((f,i)=>i===0||f.good>0).slice(0,3);
   for(const f of keepF){
     const name=f.r.head[0]?f.r.head[0][1]:f.lk;
     html+=`<div class="form">“${esc(s)}” is ${/^[aeiou]/.test(f.lab)?'an':'a'} ${esc(f.lab)} of <a data-s="${esc(name)}">${esc(name)}</a></div>`;
@@ -241,8 +276,10 @@ async function search(raw){
     guess=guess.slice(1);
   }
   if(my!==seq)return;
+  enrich(res.head,res);
   for(const e of res.head)list.push(['head',e]);
   for(const e of res.trans)list.push(['trans',e]);
+  for(const e of res.mean)list.push(['mean',e]);
   if(guess.length)html+=`<div class="form">Did you also mean ${guess.slice(0,3).map(([c,n])=>`<a data-s="${esc(n)}">${esc(n)}</a>`).join(', ')}?</div>`;
   shown=list;
   html+=renderList(0);
@@ -255,7 +292,7 @@ async function search(raw){
 const PAGE=12;let rendered=0;
 function renderList(from){
   let h='',lastSec='';
-  const lab={head:'Entries',form:'Base form',trans:'Words that translate to this'};
+  const lab={head:'Entries',form:'Base form',trans:'Translations',mean:'Words defined as “'+curQ+'”'};
   for(let i=from;i<Math.min(shown.length,from+PAGE);i++){
     const [t,e]=shown[i];
     if(t!==lastSec&&(from===0||i===from)){h+=`<div class="sec">${lab[t]}</div>`;lastSec=t}
@@ -279,7 +316,7 @@ function home(){
 }
 
 /* ---------- offline saving ---------- */
-function files(){const f=['meta'];for(let i=0;i<META.k.length;i++)f.push('k'+i);for(let i=0;i<META.e.length;i++)f.push('e'+i);return f.map(x=>x+'.json')}
+function files(){const f=[];for(let i=0;i<META.k.length;i++)f.push(PFX+'k'+i);for(let i=0;i<META.e.length;i++)f.push(PFX+'e'+i);return f.map(x=>x+'.json')}
 async function savedCount(){
   if(!('caches' in window))return -1;
   try{const c=await caches.open(DATA);const ks=await c.keys();return ks.length}catch(e){return -1}
@@ -290,7 +327,7 @@ async function offlineBox(){
   const n=await savedCount(),total=files().length;
   if(n<0||!navigator.serviceWorker){box.innerHTML='<p class="help">Offline saving needs the app to be opened from its own website.</p>';return}
   if(n>=total){box.innerHTML='';return}
-  box.innerHTML=`<p class="help">To use it without internet, save the dictionary to this phone once (about 180 MB of storage; the download is smaller).</p><button class="save" id="save">${n?'Continue saving for offline':'Save for offline use'}</button>`;
+  box.innerHTML=`<p class="help">To use it without internet, save the dictionary to this phone once (about 250 MB of storage; the download is smaller).</p><button class="save" id="save">${n?'Continue saving for offline':'Save for offline use'}</button>`;
 }
 async function saveAll(){
   if(saving)return;saving=true;
