@@ -110,6 +110,9 @@ body.norom .rm,body.norom .rmh{display:none}
 .lpk{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 14px;min-height:36px;font-size:14px}
 .lpk[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
 .pn ol.d{margin:2px 0}
+.sub{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin-top:2px}
+.none{color:var(--mute)}
+.pg{font-size:12px;font-weight:700;color:var(--acc);margin:8px 0 0;text-transform:lowercase}
 .empty{color:var(--mute);text-align:center;padding:30px 10px;font-size:15px}
 .help{font-size:14px;color:var(--mute);line-height:1.6}
 .save{display:block;width:100%;margin-top:12px;border:0;background:var(--acc);color:#fff;border-radius:12px;padding:13px;font-weight:700;min-height:48px}
@@ -234,7 +237,7 @@ function words(l,list){
 const ISP='<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>',IEX='<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linejoin="round"/><path d="M8 9h8M8 12.5h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
 const spk=(lang,text)=>`<button class="ic" data-say="${esc(text)}" data-lang="${lang}" aria-label="Listen">${ISP}</button>`;
 let REG=[];
-const exb=(w,e)=>{const i=REG.push(e)-1;const has=e&&e[3]&&e[3].length;return `<button class="ic exb" ${has?'':'hidden'} data-ex="${esc(w)}" data-r="${i}" aria-label="Meaning and examples">${IEX}</button>`};
+const exb=(w,e)=>{const i=REG.push(e)-1;const has=e&&((e.defs&&e.defs.length)||(e[3]&&e[3].length));return `<button class="ic exb" ${has?'':'hidden'} data-ex="${esc(w)}" data-r="${i}" aria-label="Meaning and examples">${IEX}</button>`};
 const sayRow=(l,list)=>l==='ja'?list.map(x=>reading(x[1]||x[0])).join('、'):list.map(x=>x[0]).join(l==='ar'?'، ':', ');
 function card(e){
   const [l,w,pos]=e;const p=POS[pos]||pos||'';
@@ -367,7 +370,8 @@ async function search(raw){
   }
   let guess=[];
   if(!res.head.length&&!res.forms.length){
-    for(const c of [...enStems(k),...jaStems(k)]){const r=await resolve(c);if(r.head.length)guess.push([c,r.head[0][1]])}
+    const cs=[...enStems(k),...jaStems(k)];const rs=await Promise.all(cs.map(c=>resolve(c)));
+    cs.forEach((c,i)=>{if(rs[i].head.length)guess.push([c,rs[i].head[0][1]])});
   }
   if(my!==seq)return;
   let html=note?`<div class="form">${note}</div>`:'',list=[];
@@ -385,29 +389,117 @@ async function search(raw){
     const name=f.r.head[0]?f.r.head[0][1]:f.lk;
     html+=`<div class="form">“${esc(s)}” is ${/^[aeiou]/.test(f.lab)?'an':'a'} ${esc(f.lab)} of <a data-s="${esc(name)}">${esc(name)}</a></div>`;
   }
-  if(keepF[0]&&!strong)for(const e of keepF[0].r.head.slice(0,4))list.push(['form',e]);
   let formNote='';if(strong&&keepF.length){formNote=html;html=''}
-  if(!res.head.length&&!keepF.length&&guess.length){
-    const r=await resolve(norm(guess[0][1]));
+  if(my!==seq)return;
+  /* choose what the card is built from */
+  let base=res,baseK=k;
+  if(keepF[0]&&!strong){base=keepF[0].r;baseK=keepF[0].lk}
+  else if(!res.head.length&&!keepF.length&&guess.length){
+    const gk=norm(guess[0][1]);base=await resolve(gk,guess[0][1]);baseK=gk;
     html+=`<div class="form">Showing the base form <a data-s="${esc(guess[0][1])}">${esc(guess[0][1])}</a></div>`;
-    for(const e of r.head.slice(0,4))list.push(['form',e]);
     guess=guess.slice(1);
   }
+  enrich(base.head,base);
+  attach(base.head,base,baseK);
+  /* options: one per language, and per distinct vowelled/kanji form within Arabic and Japanese */
+  const gid=e=>e[0]==='ar'?'ar|'+e[1]:e[0]==='ja'?'ja|'+e[1]+'|'+reading(e[4]||e[1]):e[0];
+  const opts=[];for(const e of base.head){if(e[0]==='x')continue;const id=gid(e);if(!opts.includes(id))opts.push(id)}
+  let pick=opts[0]||null;
+  if(opts.length>1){
+    const pref=getLP()[norm(curRaw)];
+    if(pref&&opts.includes(pref))pick=pref;
+    else if(/[éèêëàâçîïôûùüœæ]/i.test(curRaw)&&opts.includes('fr'))pick='fr';
+  }
+  const L=pick?pick.split('|')[0]:null;
+  let model=null;
+  if(pick)model=buildModel(L,base.head.filter(e=>gid(e)===pick));
+  else if(base.trans.some(e=>e[0]==='en'))model=transModel(s,base,baseK);
+  if(model&&model.lang!=='en')await pivot(model);
   if(my!==seq)return;
-  enrich(res.head,res);
-  attach(res.head,res,k);
-  for(const e of res.head)list.push(['head',e]);
-  for(const e of res.trans)list.push(['trans',e]);
-  for(const e of res.mean)list.push(['mean',e]);
+  REG=[];
+  const NAMEL={en:'English',fr:'Français',ar:'العربية',ja:'日本語'};
+  const optLabel=id=>{const [l,w,r]=id.split('|');if(!w)return esc(NAMEL[l]);const multiLang=new Set(opts.map(o=>o.split('|')[0])).size>1;
+    const word=l==='ja'?esc(w)+(r&&r!==w?` <small>${esc(r)}</small>`:''):`<span class="ar">${esc(w)}</span>`;return (multiLang?esc(NAMEL[l])+' · ':'')+word};
+  if(opts.length>1&&!keepF.length)html=`<div class="lsw"><span>Showing</span>${opts.slice(0,6).map(o=>`<button class="lpk" data-lang-pick="${esc(o)}" aria-pressed="${o===pick}">${optLabel(o)}</button>`).join('')}</div>`+html;
+  if(model)html+=modelHTML(model);
+  if(formNote)html+=formNote;
   if(guess.length)html+=`<div class="form">Did you also mean ${guess.slice(0,3).map(([c,n])=>`<a data-s="${esc(n)}">${esc(n)}</a>`).join(', ')}?</div>`;
-  shown=list;
-  html+=renderAll()+(formNote?`<div class="sec">Also</div>${formNote}`:'');
-  const sug=[];for(let i=res.p;i<res.rows.length&&sug.length<12;i++){const r=res.rows[i];if(!r[0].startsWith(k))break;if(r[0]!==k)sug.push(r[2]||r[0])}
-  if(sug.length)html+=`<div class="sec">Starting with “${esc(s)}”</div><div class="chips">${sug.map(x=>`<button class="chip w" data-s="${esc(x)}">${esc(x)}</button>`).join('')}</div>`;
-  if(!list.length&&!sug.length&&!guess.length)html='<p class="empty">Not found in the offline dictionary.</p>';
+  const sug=[];for(let i=res.p;i<res.rows.length&&sug.length<14;i++){const r=res.rows[i];if(!r[0].startsWith(k))break;if(r[0]!==k)sug.push(r[2]||r[0])}
+  if(sug.length)html+=model?`<details class="rel"><summary>More starting with “<bdi>${esc(s)}</bdi>” (${sug.length})</summary><div class="chips">${sug.map(x=>`<button class="chip w" data-s="${esc(x)}">${esc(x)}</button>`).join('')}</div></details>`
+    :`<div class="sec">${guess.length?'':'No exact match. '}Words starting with “<bdi>${esc(s)}</bdi>”</div><div class="chips">${sug.map(x=>`<button class="chip w" data-s="${esc(x)}">${esc(x)}</button>`).join('')}</div>`;
+  if(!model&&!sug.length&&!guess.length)html='<p class="empty">Not found in the offline dictionary.</p>';
   out.innerHTML=html;
   markExamples();
-  if(list.length)remember(s);
+  if(model)remember(s);
+}
+/* ---------- one card per search ---------- */
+function newRows(){return {en:[],ar:[],ja:[],fr:[]}}
+function pushW(rows,l,list,cap=8){for(const x of list||[]){const w=String(x[0]||'').trim();if(!w)continue;const n=norm(w);if(rows[l].length<cap&&!rows[l].some(y=>norm(y[0])===n))rows[l].push(x)}}
+function glossHeads(gl){
+  const out=[];
+  for(const g of (gl||[]).slice(0,4)){
+    if(/\b(form|plural|spelling|abbreviation) of\b/i.test(g))continue;
+    for(let p of String(g).replace(/\([^)]*\)/g,'').split(/[;,]/)){
+      p=p.trim().replace(/^(to|a|an|the) /i,'').replace(/[.!]$/,'');
+      if(p&&p.split(/\s+/).length<=3&&p.length<=28&&/^[A-Za-z][A-Za-z' -]*$/.test(p)&&!out.includes(p))out.push(p);
+    }
+  }
+  return out.slice(0,6);
+}
+function buildModel(L,ents){
+  const e0=ents[0];const m={lang:L,word:e0[1],rows:newRows(),pos:[],defs:[],ents};
+  if(L==='ja'){m.ruby=e0[4]||e0[1];m.rom=e0[5]}
+  if(L==='ar'){m.rom=e0[4];m.plural=e0[5]}
+  if(L==='fr'){const g=ents.find(e=>e[4]);m.gender=g?g[4]:''}
+  for(const e of ents){
+    const p=POS[e[2]]||e[2]||'';if(p&&!m.pos.includes(p))m.pos.push(p);
+    if(e[3]&&e[3].length)m.defs.push([p,e[3]]);
+    if(L==='en'){
+      e[4].forEach((b,i)=>{pushW(m.rows,'ar',b[1]);pushW(m.rows,'fr',b[2]);pushW(m.rows,'ja',b[3]);if(i===0&&e._extra){pushW(m.rows,'ar',e._extra.ar);pushW(m.rows,'fr',e._extra.fr);pushW(m.rows,'ja',e._extra.ja)}});
+      if(!e[4].length&&e._extra){pushW(m.rows,'ar',e._extra.ar);pushW(m.rows,'fr',e._extra.fr);pushW(m.rows,'ja',e._extra.ja)}
+    }else{
+      if(e._tr){for(const l of ['en','ar','ja','fr'])if(l!==L)pushW(m.rows,l,e._tr[l])}
+      if(!(e._tr&&e._tr.en.length))pushW(m.rows,'en',glossHeads(e[3].slice(0,2)).map(w=>[w]),5);
+    }
+  }
+  return m;
+}
+function transModel(q,base,k){
+  const L=/[؀-ۿ]/.test(q)?'ar':/[぀-鿿]/.test(q)?'ja':'fr';
+  const m={lang:L,word:q,rows:newRows(),pos:[],defs:[],ents:[]};
+  const hit=x=>norm(x[0])===k||(x.length===3&&x[1]&&norm(reading(x[1]))===k);
+  for(const t of base.trans.filter(e=>e[0]==='en').slice(0,6)){
+    const bl=t[4].filter(b=>b[1].some(hit)||b[2].some(hit)||b[3].some(hit));if(!bl.length)continue;
+    pushW(m.rows,'en',[[t[1]]]);
+    for(const b of bl){if(L!=='ar')pushW(m.rows,'ar',b[1]);if(L!=='fr')pushW(m.rows,'fr',b[2]);if(L!=='ja')pushW(m.rows,'ja',b[3])}
+    const p=POS[t[2]]||t[2];if(p&&!m.pos.includes(p))m.pos.push(p);
+  }
+  return m.rows.en.length?m:null;
+}
+async function pivot(m){
+  const need=['ar','ja','fr'].filter(l=>l!==m.lang&&!m.rows[l].length);
+  if(!need.length)return;
+  const ws=m.rows.en.slice(0,3).map(x=>x[0]);
+  const rs=await Promise.all(ws.map(w=>resolve(norm(w),w)));
+  for(const r of rs){
+    const e=r.head.find(x=>x[0]==='en'&&x[4].length);if(!e)continue;
+    const b=e[4][0];const src={ar:b[1],fr:b[2],ja:b[3]};
+    for(const l of need)pushW(m.rows,l,src[l].slice(0,2),6);
+  }
+}
+function modelHTML(m){
+  const L=m.lang;
+  const head=L==='ja'?`<span class="hw ja" lang="ja">${rubyHTML(m.ruby||m.word)}</span>`:L==='ar'?`<span class="hw ar" lang="ar" dir="rtl">${esc(m.word)}</span>`:`<span class="hw">${esc(m.word)}</span>`;
+  const sayW=L==='ja'?reading(m.ruby||m.word):m.word;
+  const sub=[m.rom&&`<span class="rmh">${esc(cleanRom(m.rom))}</span>`,m.gender&&`<span class="g">${m.gender==='m'?'masc.':m.gender==='f'?'fem.':esc(m.gender)}</span>`,m.pos.length&&`<span class="tag">${esc(m.pos.slice(0,3).join(' · '))}</span>`].filter(Boolean).join('');
+  const row=l=>{
+    const list=m.rows[l];
+    const inner=!list.length?'<span class="none">—</span>':l==='en'?list.map(([w])=>`<button class="w" data-s="${esc(w)}">${esc(w)}</button>`).join(''):words(l,list);
+    return `<div class="ln ${l}"><span class="code">${l.toUpperCase()}</span><div class="ws">${inner}</div>${list.length?spk(l,l==='en'?list.map(x=>x[0]).join(', '):sayRow(l,list)):'<span></span>'}</div>`;
+  };
+  return `<article class="card"><div class="hd"><span class="lg">${L.toUpperCase()}</span>${head}<span class="ics">${exb(m.word,m)}${spk(L,sayW)}</span></div>`+
+    (sub?`<div class="sub">${sub}</div>`:'')+(m.plural?`<div class="rmh" style="font-style:normal">plural: <span class="ar" style="font-size:19px">${esc(m.plural)}</span></div>`:'')+
+    `<div style="height:6px"></div>`+['en','ar','ja','fr'].filter(l=>l!==L).map(row).join('')+`</article>`;
 }
 const PAGE=12;let rendered=0;
 function rowHTML(e){
@@ -540,12 +632,14 @@ async function openEx(w,ent){
   $('sh').textContent=w;$('sb').innerHTML='<p class="empty">Loading…</p>';
   $('sheet').classList.add('open');$('sheet').setAttribute('aria-hidden','false');
   let ex=await examples(w);
-  if(ent&&(ent[0]==='en'||ent[0]==='fr')){
-    const col=ent[0]==='en'?0:3;const base=deacc(String(w).toLowerCase());
+  const el=ent&&(ent.lang||ent[0]);
+  if(el==='en'||el==='fr'){
+    const col=el==='en'?0:3;const base=deacc(String(w).toLowerCase());
     const re=new RegExp('(^|[^\\p{L}])'+base.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'u');
     ex=ex.filter(x=>x[col]&&re.test(deacc(x[col].toLowerCase())));
   }
-  const defsH=ent&&ent[3]&&ent[3].length?`<div class="sec" style="margin-top:4px">Meaning</div><div class="exs" style="padding:6px 12px">${defs(ent[3])}</div>`:'';
+  const groups=ent&&ent.defs?ent.defs:(ent&&ent[3]&&ent[3].length?[['',ent[3]]]:[]);
+  const defsH=groups.length?`<div class="sec" style="margin-top:4px">Meaning</div><div class="exs" style="padding:6px 12px">${groups.map(([p,g])=>(groups.length>1&&p?`<div class="pg">${esc(p)}</div>`:'')+defs(g)).join('')}</div>`:'';
   $('sb').innerHTML=defsH+(ex.length?'<div class="sec">Examples</div>':'')+(ex.length?ex.map(([en,ar,ja,fr])=>`<div class="exs">${
     [['en',en],['ar',ar],['ja',ja],['fr',fr]].filter(x=>x[1]).map(([l,t])=>`<div class="exl ${l}"><span class="code">${l.toUpperCase()}</span><div class="t" lang="${l}">${l==='ja'?rubyHTML(t):hl(t,w)}</div>${spk(l,l==='ja'?reading(t):t)}</div>`).join('')
   }</div>`).join('')+'<p class="help" style="text-align:center">Sentences from Tatoeba (CC BY 2.0 FR)</p>':(defsH?'':'<p class="empty">No example sentences for this word yet.</p>'));
