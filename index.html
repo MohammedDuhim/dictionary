@@ -113,6 +113,9 @@ body.norom .rm,body.norom .rmh{display:none}
 .sub{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin-top:2px}
 .none{color:var(--mute)}
 .pg{font-size:12px;font-weight:700;color:var(--acc);margin:8px 0 0;text-transform:lowercase}
+.lb{display:inline-block;font-size:11px;font-weight:600;line-height:1.5;padding:0 6px;border-radius:6px;margin-inline-start:5px;vertical-align:middle;font-style:normal;font-family:-apple-system,system-ui,sans-serif}
+.lb.reg{background:light-dark(#fff1e0,#3a2a12);color:light-dark(#b35c00,#ffb45c)}
+.lb.dia{background:light-dark(#f1e8ff,#2b2142);color:light-dark(#6b35c9,#c4a5ff)}
 .empty{color:var(--mute);text-align:center;padding:30px 10px;font-size:15px}
 .help{font-size:14px;color:var(--mute);line-height:1.6}
 .save{display:block;width:100%;margin-top:12px;border:0;background:var(--acc);color:#fff;border-radius:12px;padding:13px;font-weight:700;min-height:48px}
@@ -125,7 +128,7 @@ body.norom .rm,body.norom .rmh{display:none}
 const $=id=>document.getElementById(id);
 const out=$('out'),q=$('q'),st=$('st');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
-const DATA='fwd-data-v3';const PFX='v3';
+const DATA='fwd-data-v4';const PFX='v4';
 let META=null;
 
 /* ---------- normalizing (matches the build script) ---------- */
@@ -166,10 +169,18 @@ const AR_OK=w=>/[\u0600-\u06ff]/.test(w)&&!/[A-Za-z{}|&]/.test(w);
 const JA_FIX=w=>String(w).replace(/[（(][^）)]*[）)]/g,'').trim();
 function cleanList(l,list){
   const out=[],seen=new Set();
+  const exp=[];
+  for(const x of list){
+    let w=String(x[0]||'').replace(/\s*\((?:plural|pl\.?)?\s*\)/gi,'').trim();
+    if((l==='ar'||l==='fr')&&/[,،\/]/.test(w)){for(const p of w.split(/\s*[,،\/]\s*/))if(p)exp.push([p,...x.slice(1)])}
+    else exp.push(w===x[0]?x:[w,...x.slice(1)]);
+  }
+  list=exp;
   for(let x of list){
     let w=String(x[0]||'').trim().replace(/[\s,、，;]+$/,'');if(w!==x[0])x=[w,...x.slice(1).map((v,i)=>i===0&&l==='ja'?String(v).replace(/[\s,、，;]+$/,''):v)];
     if(l==='ar'&&!AR_OK(w))continue;
-    if(l==='ja'){const f=JA_FIX(w).replace(/[\s,、，;]+$/,'');if(f!==w){if(!f||/[\[\]()（）]/.test(f))continue;const rb=String(x[1]||'').replace(/\{([^|}]+)\|[^}]+\}/g,'$1');x=[f,rb===f?x[1]:f,x[2]];w=f}else if(/[\[\]]/.test(w))continue}
+    if(l==='ja'&&/[,、，]/.test(JA_FIX(w).replace(/[\s,、，;]+$/,'')))continue;
+    if(l==='ja'){const f=JA_FIX(w).replace(/[\s,、，;]+$/,'');if(f!==w){if(!f||/[\[\]()（）]/.test(f))continue;const rb=String(x[1]||'').replace(/\{([^|}]+)\|[^}]+\}/g,'$1');x=[f,rb===f?x[1]:f,x[2]].concat(x.length>3?[x[3]]:[]);w=f}else if(/[\[\]]/.test(w))continue}
     const n=norm(w);if(!w||seen.has(n))continue;seen.add(n);out.push(x);
   }
   return out;
@@ -178,8 +189,7 @@ function tidy(e){
   if(!e||e._c)return e;e._c=1;
   if(e[0]==='en'){for(const b of e[4]){b[1]=cleanList('ar',b[1]);b[2]=cleanList('fr',b[2]);b[3]=cleanList('ja',b[3])}
     const n=b=>b[1].length+b[2].length+b[3].length;e[4]=e[4].filter(n);
-    const narrow=b=>/\b(male|female|young|baby|slang|derogatory|pejorative|vulgar|offensive|informal|colloquial|figurative|archaic|obsolete|dated|rare|dialect|regional|specific|ellipsis|person|man|woman)\b/i.test(b[0])?1:0;
-    e[4]=e[4].map((b,i)=>[b,i]).sort((a,b)=>narrow(a[0])-narrow(b[0])||a[1]-b[1]).map(x=>x[0]);}
+  }
   else if(e[0]==='x'){e[5]=cleanList('en',e[5]);e[6]=cleanList('ar',e[6]);e[7]=cleanList('fr',e[7]);e[8]=cleanList('ja',e[8])}
   return e;
 }
@@ -225,14 +235,21 @@ function jaStems(k){const c=new Set();for(const a of ['する','します','し�
 const ART=/^(le |la |les |l'|un |une |des |se |s'|to |a |an |the )/;
 
 /* ---------- rendering ---------- */
+const LIDX={en:5,fr:5,ar:6,ja:6};
+const labOf=e=>{const v=e&&e[LIDX[e[0]]];return Array.isArray(v)?v:['',[]]};
+function entLabel(e){const [,g]=labOf(e);const gs=(g||[]).filter((x,i)=>i<(e[3]||[]).length);if(!gs.length||!gs.every(x=>x))return '';if(gs.every(x=>x===gs[0]))return gs[0];const c=gs[0].split(':')[0];return gs.every(x=>x.split(':')[0]===c)?c:''}
+const labText=l=>!l?'':l.startsWith('dialect:')?l.slice(8):l;
+const labCls=l=>l&&l.startsWith('dialect')?'lb dia':'lb reg';
+const badge=l=>l?`<span class="${labCls(l)}">${esc(labText(l))}</span>`:'';
+const WL=(l,x)=>{const v=l==='ja'?x[3]:x[2];return typeof v==='string'&&/^(slang|informal|vulgar|offensive|dialect)/.test(v)?v:''};
 const POS={noun:'noun',verb:'verb',adj:'adjective',adv:'adverb',intj:'interjection',phrase:'phrase',proverb:'proverb',prep:'preposition',conj:'conjunction',pron:'pronoun',name:'name',num:'number',particle:'particle',det:'determiner',article:'article',prep_phrase:'phrase',suffix:'suffix',prefix:'prefix',contraction:'contraction',counter:'counter'};
 const LG={en:'ENGLISH',fr:'FRENCH',ar:'ARABIC',ja:'JAPANESE'};
 const linkGloss=g=>esc(g).replace(/^((?:[A-Z][a-z]+ )?(?:alternative |obsolete |archaic |dated |rare |nonstandard |informal |eye dialect )*(?:form|spelling|form or spelling|plural|past tense|abbreviation|initialism|synonym|misspelling|clipping) of )(.+?)(\.?)$/i,(m,a,b,c)=>`${a}<a data-s="${b}">${b}</a>${c}`);
-function defs(gl){return gl&&gl.length?`<ol class="d">${gl.map(g=>`<li>${linkGloss(g)}</li>`).join('')}</ol>`:''}
+function defs(gl,lb){return gl&&gl.length?`<ol class="d">${gl.map((g,i)=>`<li>${lb&&lb[i]?badge(lb[i])+' ':''}${linkGloss(g)}</li>`).join('')}</ol>`:''}
 function words(l,list){
-  if(l==='ar')return list.map(([w,r])=>`<span><button class="w ar" data-s="${esc(w)}" lang="ar">${esc(w)}</button>${r?`<span class="rm">${esc(r)}</span>`:''}</span>`).join('');
-  if(l==='ja')return list.map(([w,r,ro])=>`<span><button class="w ja" data-s="${esc(w)}" lang="ja">${rubyHTML(r)}</button>${ro?`<span class="rm">${esc(cleanRom(ro))}</span>`:''}</span>`).join('');
-  return list.map(([w,g])=>`<span><button class="w" data-s="${esc(w)}">${esc(w)}</button>${g?`<span class="g">${g==='m'?'masc.':g==='f'?'fem.':esc(g)}</span>`:''}</span>`).join('');
+  if(l==='ar')return list.map(x=>{const [w,r]=x;return `<span><button class="w ar" data-s="${esc(w)}" lang="ar">${esc(w)}</button>${badge(WL('ar',x))}${r?`<span class="rm">${esc(r)}</span>`:''}</span>`}).join('');
+  if(l==='ja')return list.map(x=>{const [w,r,ro]=x;return `<span><button class="w ja" data-s="${esc(w)}" lang="ja">${rubyHTML(r)}</button>${badge(WL('ja',x))}${ro?`<span class="rm">${esc(cleanRom(ro))}</span>`:''}</span>`}).join('');
+  return list.map(x=>{const [w,g]=x;return `<span><button class="w" data-s="${esc(w)}">${esc(w)}</button>${g?`<span class="g">${g==='m'?'masc.':g==='f'?'fem.':esc(g)}</span>`:''}${badge(WL('fr',x))}</span>`}).join('');
 }
 const ISP='<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>',IEX='<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linejoin="round"/><path d="M8 9h8M8 12.5h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
 const spk=(lang,text)=>`<button class="ic" data-say="${esc(text)}" data-lang="${lang}" aria-label="Listen">${ISP}</button>`;
@@ -296,8 +313,8 @@ async function resolve(k,raw){
   }
   const ord={en:0,fr:1,ar:2,ja:3};
   const hw=e=>e[0]==='x'?e[2]:e[1];
-  const exact=e=>!rq?0:hw(e)===rq?0:hw(e).toLowerCase()===rq.toLowerCase()?10:20;
-  const rank=e=>exact(e)+(rq?0:(e[1]===e[1].toLowerCase()?0:4))+(e[0]==='en'?(e[4].length?0:3):2)+(e[2]==='name'?3:0);
+  const exact=e=>!rq?0:(e[0]==='ar'||e[0]==='ja')?(norm(hw(e))===norm(rq)?0:20):hw(e)===rq?0:hw(e).toLowerCase()===rq.toLowerCase()?10:20;
+  const rank=e=>exact(e)+(e[0]!=='x'&&entLabel(e)?(entLabel(e).startsWith('dialect')?6:2):0)+(rq?0:(e[1]===e[1].toLowerCase()?0:4))+(e[0]==='en'?(e[4].length?0:3):2)+(e[2]==='name'?3:0);
   res.head.sort((a,b)=>rank(a)-rank(b)||ord[a[0]]-ord[b[0]]);
   const tw=e=>e[0]==='en'?100+e[4].length:0;res.trans.sort((a,b)=>tw(b)-tw(a));
   const mo={ar:0,fr:1,ja:2};res.mean.sort((a,b)=>mo[a[0]]-mo[b[0]]);
@@ -401,8 +418,11 @@ async function search(raw){
   }
   enrich(base.head,base);
   attach(base.head,base,baseK);
+  base._mean=base.mean;
   /* options: one per language, and per distinct vowelled/kanji form within Arabic and Japanese */
-  const gid=e=>e[0]==='ar'?'ar|'+e[1]:e[0]==='ja'?'ja|'+e[1]+'|'+reading(e[4]||e[1]):e[0];
+  const gid=e=>e[0]==='ar'?'ar|'+e[1]+(entLabel(e).startsWith('dialect')?'|'+entLabel(e):''):e[0]==='ja'?'ja|'+e[1]+'|'+reading(e[4]||e[1]):e[0];
+  const scriptOK=e=>e[0]==='ar'?/[\u0600-\u06ff]/.test(e[1]):e[0]==='ja'?/[\u3040-\u30ff\u3400-\u9fff]/.test(e[1]):true;
+  base.head=base.head.filter(scriptOK);
   const opts=[];for(const e of base.head){if(e[0]==='x')continue;const id=gid(e);if(!opts.includes(id))opts.push(id)}
   let pick=opts[0]||null;
   if(opts.length>1){
@@ -414,12 +434,25 @@ async function search(raw){
   let model=null;
   if(pick)model=buildModel(L,base.head.filter(e=>gid(e)===pick));
   else if(base.trans.some(e=>e[0]==='en'))model=transModel(s,base,baseK);
+  if(model&&model.lang==='en'&&base._mean){
+    const add={ar:[],fr:[],ja:[]};
+    for(const e of base._mean){
+      const lb=entLabel(e);if(!lb||!add[e[0]]||add[e[0]].length>=3)continue;
+      const heads=glossHeads((e[3]||[]).slice(0,2)).map(x=>x.toLowerCase());
+      if(!heads.includes(String(model.word).toLowerCase()))continue;
+      if(e[0]==='ar'){if(AR_OK(e[1]))add.ar.push([e[1],e[4]||'',lb])}
+      else if(e[0]==='fr')add.fr.push([e[1],e[4]||'',lb]);
+      else add.ja.push([e[1],e[4]||e[1],e[5]||'',lb]);
+    }
+    for(const l of ['ar','fr','ja'])pushW(model.rows,l,add[l],11);
+  }
+  if(model)sortRows(model);
   if(model&&model.lang!=='en')await pivot(model);
   if(my!==seq)return;
   REG=[];
   const NAMEL={en:'English',fr:'Français',ar:'العربية',ja:'日本語'};
   const optLabel=id=>{const [l,w,r]=id.split('|');if(!w)return esc(NAMEL[l]);const multiLang=new Set(opts.map(o=>o.split('|')[0])).size>1;
-    const word=l==='ja'?esc(w)+(r&&r!==w?` <small>${esc(r)}</small>`:''):`<span class="ar">${esc(w)}</span>`;return (multiLang?esc(NAMEL[l])+' · ':'')+word};
+    const word=l==='ja'?esc(w)+(r&&r!==w?` <small>${esc(r)}</small>`:''):`<span class="ar">${esc(w)}</span>`+(r?` <small>${esc(labText(r))}</small>`:'');return (multiLang?esc(NAMEL[l])+' · ':'')+word};
   if(opts.length>1&&!keepF.length)html=`<div class="lsw"><span>Showing</span>${opts.slice(0,6).map(o=>`<button class="lpk" data-lang-pick="${esc(o)}" aria-pressed="${o===pick}">${optLabel(o)}</button>`).join('')}</div>`+html;
   if(model)html+=modelHTML(model);
   if(formNote)html+=formNote;
@@ -451,19 +484,22 @@ function buildModel(L,ents){
   if(L==='ja'){m.ruby=e0[4]||e0[1];m.rom=e0[5]}
   if(L==='ar'){m.rom=e0[4];m.plural=e0[5]}
   if(L==='fr'){const g=ents.find(e=>e[4]);m.gender=g?g[4]:''}
+  const els=ents.map(entLabel);m.label=els.length&&els.every(x=>x&&x===els[0])?els[0]:(els.length&&els.every(x=>x&&x.split(':')[0]===els[0].split(':')[0])?els[0].split(':')[0]:'');
   for(const e of ents){
     const p=POS[e[2]]||e[2]||'';if(p&&!m.pos.includes(p))m.pos.push(p);
-    if(e[3]&&e[3].length)m.defs.push([p,e[3]]);
+    if(e[3]&&e[3].length)m.defs.push([p,e[3],labOf(e)[1]||[]]);
     if(L==='en'){
-      e[4].forEach((b,i)=>{pushW(m.rows,'ar',b[1]);pushW(m.rows,'fr',b[2]);pushW(m.rows,'ja',b[3]);if(i===0&&e._extra){pushW(m.rows,'ar',e._extra.ar);pushW(m.rows,'fr',e._extra.fr);pushW(m.rows,'ja',e._extra.ja)}});
+      e[4].forEach((b,i)=>{pushW(m.rows,'ar',b[1]);pushW(m.rows,'fr',b[2]);pushW(m.rows,'ja',b[3]);if(i===0&&e._extra){pushW(m.rows,'ar',e._extra.ar.slice(0,2));pushW(m.rows,'fr',e._extra.fr.slice(0,2));pushW(m.rows,'ja',e._extra.ja.slice(0,2))}});
       if(!e[4].length&&e._extra){pushW(m.rows,'ar',e._extra.ar);pushW(m.rows,'fr',e._extra.fr);pushW(m.rows,'ja',e._extra.ja)}
     }else{
       if(e._tr){for(const l of ['en','ar','ja','fr'])if(l!==L)pushW(m.rows,l,e._tr[l])}
       if(!(e._tr&&e._tr.en.length))pushW(m.rows,'en',glossHeads(e[3].slice(0,2)).map(w=>[w]),5);
     }
   }
+  sortRows(m);
   return m;
 }
+function sortRows(m){for(const l of ['ar','fr','ja']){const w=x=>{const v=WL(l,x);return !v?0:v.startsWith('dialect')?2:1};m.rows[l]=m.rows[l].map((x,i)=>[x,i]).sort((a,b)=>w(a[0])-w(b[0])||a[1]-b[1]).map(x=>x[0])}}
 function transModel(q,base,k){
   const L=/[؀-ۿ]/.test(q)?'ar':/[぀-鿿]/.test(q)?'ja':'fr';
   const m={lang:L,word:q,rows:newRows(),pos:[],defs:[],ents:[]};
@@ -491,7 +527,7 @@ function modelHTML(m){
   const L=m.lang;
   const head=L==='ja'?`<span class="hw ja" lang="ja">${rubyHTML(m.ruby||m.word)}</span>`:L==='ar'?`<span class="hw ar" lang="ar" dir="rtl">${esc(m.word)}</span>`:`<span class="hw">${esc(m.word)}</span>`;
   const sayW=L==='ja'?reading(m.ruby||m.word):m.word;
-  const sub=[m.rom&&`<span class="rmh">${esc(cleanRom(m.rom))}</span>`,m.gender&&`<span class="g">${m.gender==='m'?'masc.':m.gender==='f'?'fem.':esc(m.gender)}</span>`,m.pos.length&&`<span class="tag">${esc(m.pos.slice(0,3).join(' · '))}</span>`].filter(Boolean).join('');
+  const sub=[m.rom&&`<span class="rmh">${esc(cleanRom(m.rom))}</span>`,m.gender&&`<span class="g">${m.gender==='m'?'masc.':m.gender==='f'?'fem.':esc(m.gender)}</span>`,m.pos.length&&`<span class="tag">${esc(m.pos.slice(0,3).join(' · '))}</span>`,m.label&&badge(m.label)].filter(Boolean).join('');
   const row=l=>{
     const list=m.rows[l];
     const inner=!list.length?'<span class="none">—</span>':l==='en'?list.map(([w])=>`<button class="w" data-s="${esc(w)}">${esc(w)}</button>`).join(''):words(l,list);
@@ -643,7 +679,7 @@ async function openEx(w,ent){
     ex=ex.filter(x=>x[col]&&re.test(deacc(x[col].toLowerCase())));
   }
   const groups=ent&&ent.defs?ent.defs:(ent&&ent[3]&&ent[3].length?[['',ent[3]]]:[]);
-  const defsH=groups.length?`<div class="sec" style="margin-top:4px">Meaning</div><div class="exs" style="padding:6px 12px">${groups.map(([p,g])=>(groups.length>1&&p?`<div class="pg">${esc(p)}</div>`:'')+defs(g)).join('')}</div>`:'';
+  const defsH=groups.length?`<div class="sec" style="margin-top:4px">Meaning</div><div class="exs" style="padding:6px 12px">${groups.map(([p,g,lb])=>(groups.length>1&&p?`<div class="pg">${esc(p)}</div>`:'')+defs(g,lb)).join('')}</div>`:'';
   $('sb').innerHTML=defsH+(ex.length?'<div class="sec">Examples</div>':'')+(ex.length?ex.map(([en,ar,ja,fr])=>`<div class="exs">${
     [['en',en],['ar',ar],['ja',ja],['fr',fr]].filter(x=>x[1]).map(([l,t])=>`<div class="exl ${l}"><span class="code">${l.toUpperCase()}</span><div class="t" lang="${l}">${l==='ja'?rubyHTML(t):hl(t,w)}</div>${spk(l,l==='ja'?reading(t):t)}</div>`).join('')
   }</div>`).join('')+'<p class="help" style="text-align:center">Sentences from Tatoeba (CC BY 2.0 FR)</p>':(defsH?'':'<p class="empty">No example sentences for this word yet.</p>'));
