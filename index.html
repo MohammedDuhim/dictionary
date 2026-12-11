@@ -49,7 +49,6 @@ h1{font-size:22px;margin:0;font-weight:800;letter-spacing:-.01em}
   <div class="pills">
     <button class="pill" id="tf" aria-pressed="true">Furigana</button>
     <button class="pill" id="tr" aria-pressed="true">Romanization</button>
-    <button class="pill" id="td" aria-pressed="true">Definitions</button>
   </div>
   <div class="prog done" id="prog"><i id="bar"></i></div>
 </div></header>
@@ -106,6 +105,11 @@ body.norom .rm,body.norom .rmh{display:none}
 .exl{display:grid;grid-template-columns:26px minmax(0,1fr) 36px;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}.exl:first-child{border-top:0}
 .exl .t{font-size:16px;line-height:1.7}.exl.ar .t{font-size:19px;direction:rtl;text-align:right}.exl.ja .t{font-size:18px;line-height:2}
 .exl mark{background:none;color:var(--acc);font-weight:700}
+.gl{font-size:15px;color:var(--mute);margin:6px 0 4px}
+.lsw{display:flex;align-items:center;gap:8px;margin:12px 2px 10px;flex-wrap:wrap;font-size:13px;color:var(--mute)}
+.lpk{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 14px;min-height:36px;font-size:14px}
+.lpk[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+.pn ol.d{margin:2px 0}
 .empty{color:var(--mute);text-align:center;padding:30px 10px;font-size:15px}
 .help{font-size:14px;color:var(--mute);line-height:1.6}
 .save{display:block;width:100%;margin-top:12px;border:0;background:var(--acc);color:#fff;border-radius:12px;padding:13px;font-weight:700;min-height:48px}
@@ -229,24 +233,23 @@ function words(l,list){
 }
 const ISP='<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>',IEX='<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linejoin="round"/><path d="M8 9h8M8 12.5h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
 const spk=(lang,text)=>`<button class="ic" data-say="${esc(text)}" data-lang="${lang}" aria-label="Listen">${ISP}</button>`;
-const exb=w=>`<button class="ic exb" hidden data-ex="${esc(w)}" aria-label="Example sentences">${IEX}</button>`;
+let REG=[];
+const exb=(w,e)=>{const i=REG.push(e)-1;const has=e&&e[3]&&e[3].length;return `<button class="ic exb" ${has?'':'hidden'} data-ex="${esc(w)}" data-r="${i}" aria-label="Meaning and examples">${IEX}</button>`};
 const sayRow=(l,list)=>l==='ja'?list.map(x=>reading(x[1]||x[0])).join('、'):list.map(x=>x[0]).join(l==='ar'?'، ':', ');
 function card(e){
   const [l,w,pos]=e;const p=POS[pos]||pos||'';
   let h='';
   if(l==='en'){
-    h=`<div class="hd"><span class="lg">EN</span><span class="hw">${esc(w)}</span>${p?`<span class="tag">${esc(p)}</span>`:''}<span class="ics">${exb(w)}${spk('en',w)}</span></div>${defs(e[3])}`;
-    const blocks=e[4].map(x=>x.slice());
-    if(e._extra){
-      if(!blocks.length)blocks.push(['',[],[],[]]);
-      const f=blocks[0];f[1]=f[1].concat(e._extra.ar.slice(0,5));f[2]=f[2].concat(e._extra.fr.slice(0,4));f[3]=f[3].concat(e._extra.ja.slice(0,4));
-    }
-    for(const [sense,ar,fr,ja] of blocks){
-      h+=((blocks.length>1||!e[3].length)&&sense?`<p class="sense">${esc(sense)}</p>`:'<div style="height:8px"></div>')+
-        (ar.length?`<div class="ln ar"><span class="code">AR</span><div class="ws">${words('ar',ar)}</div>${spk('ar',sayRow('ar',ar))}</div>`:'')+
-        (ja.length?`<div class="ln ja"><span class="code">JA</span><div class="ws">${words('ja',ja)}</div>${spk('ja',sayRow('ja',ja))}</div>`:'')+
-        (fr.length?`<div class="ln fr"><span class="code">FR</span><div class="ws">${words('fr',fr)}</div>${spk('fr',sayRow('fr',fr))}</div>`:'');
-    }
+    h=`<div class="hd"><span class="lg">EN</span><span class="hw">${esc(w)}</span>${p?`<span class="tag">${esc(p)}</span>`:''}<span class="ics">${exb(w,e)}${spk('en',w)}</span></div>`;
+    const M={ar:[],fr:[],ja:[]};
+    const put=(l,list)=>{for(const x of list){const n=norm(x[0]);if(M[l].length<8&&!M[l].some(y=>norm(y[0])===n))M[l].push(x)}};
+    e[4].forEach((b,i)=>{put('ar',b[1]);put('fr',b[2]);put('ja',b[3]);if(i===0&&e._extra){put('ar',e._extra.ar);put('fr',e._extra.fr);put('ja',e._extra.ja)}});
+    if(!e[4].length&&e._extra){put('ar',e._extra.ar);put('fr',e._extra.fr);put('ja',e._extra.ja)}
+    const none=!M.ar.length&&!M.fr.length&&!M.ja.length;
+    h+=(none&&e[3].length?`<p class="gl">${esc(e[3].slice(0,2).join('; '))}</p>`:'<div style="height:6px"></div>')+
+      (M.ar.length?`<div class="ln ar"><span class="code">AR</span><div class="ws">${words('ar',M.ar)}</div>${spk('ar',sayRow('ar',M.ar))}</div>`:'')+
+      (M.ja.length?`<div class="ln ja"><span class="code">JA</span><div class="ws">${words('ja',M.ja)}</div>${spk('ja',sayRow('ja',M.ja))}</div>`:'')+
+      (M.fr.length?`<div class="ln fr"><span class="code">FR</span><div class="ws">${words('fr',M.fr)}</div>${spk('fr',sayRow('fr',M.fr))}</div>`:'');
   }else if(l==='x'){
     const [,,hw,pos2,sense,en,ar,fr,ja]=e;const p2=POS[pos2]||pos2||'';
     const mine=['en','ar','fr','ja'].includes(e[1]);
@@ -256,11 +259,11 @@ function card(e){
       (ja.length?`<div class="ln ja"><span class="code">JA</span><div class="ws">${words('ja',ja)}</div></div>`:'')+
       (fr.length?`<div class="ln fr"><span class="code">FR</span><div class="ws">${words('fr',fr)}</div></div>`:'');
   }else if(l==='fr'){
-    h=`<div class="hd"><span class="lg">FR</span><span class="hw">${esc(w)}</span>${e[4]?`<span class="g">${e[4]==='m'?'masc.':e[4]==='f'?'fem.':esc(e[4])}</span>`:''}${p?`<span class="tag">${esc(p)}</span>`:''}<span class="ics">${exb(w)}${spk('fr',w)}</span></div>${defs(e[3])}`;
+    h=`<div class="hd"><span class="lg">FR</span><span class="hw">${esc(w)}</span>${e[4]?`<span class="g">${e[4]==='m'?'masc.':e[4]==='f'?'fem.':esc(e[4])}</span>`:''}${p?`<span class="tag">${esc(p)}</span>`:''}<span class="ics">${exb(w,e)}${spk('fr',w)}</span></div>${e._tr||!e[3].length?'':`<p class="gl">${esc(e[3].slice(0,2).join('; '))}</p>`}`;
   }else if(l==='ar'){
-    h=`<div class="hd"><span class="lg">AR</span><span class="hw ar" lang="ar" dir="rtl">${esc(w)}</span>${e[4]?`<span class="rmh">${esc(e[4])}</span>`:''}${p?`<span class="tag">${esc(p)}</span>`:''}<span class="ics">${exb(w)}${spk('ar',w)}</span></div>${e[5]?`<div class="rmh" style="font-style:normal">plural: <span class="ar" style="font-size:19px">${esc(e[5])}</span></div>`:''}${defs(e[3])}`;
+    h=`<div class="hd"><span class="lg">AR</span><span class="hw ar" lang="ar" dir="rtl">${esc(w)}</span>${e[4]?`<span class="rmh">${esc(e[4])}</span>`:''}${p?`<span class="tag">${esc(p)}</span>`:''}<span class="ics">${exb(w,e)}${spk('ar',w)}</span></div>${e[5]?`<div class="rmh" style="font-style:normal">plural: <span class="ar" style="font-size:19px">${esc(e[5])}</span></div>`:''}${e._tr||!e[3].length?'':`<p class="gl">${esc(e[3].slice(0,2).join('; '))}</p>`}`;
   }else{
-    h=`<div class="hd"><span class="lg">JA</span><span class="hw ja" lang="ja">${rubyHTML(e[4]||w)}</span>${p?`<span class="tag">${esc(p)}</span>`:''}<span class="ics">${exb(w)}${spk('ja',reading(e[4]||w))}</span></div>${e[5]?`<div class="rmh">${esc(cleanRom(e[5]))}</div>`:''}${defs(e[3])}`;
+    h=`<div class="hd"><span class="lg">JA</span><span class="hw ja" lang="ja">${rubyHTML(e[4]||w)}</span>${p?`<span class="tag">${esc(p)}</span>`:''}<span class="ics">${exb(w,e)}${spk('ja',reading(e[4]||w))}</span></div>${e[5]?`<div class="rmh">${esc(cleanRom(e[5]))}</div>`:''}${e._tr||!e[3].length?'':`<p class="gl">${esc(e[3].slice(0,2).join('; '))}</p>`}`;
   }
   if(e._tr){
     const T=e._tr,own=l;
@@ -297,7 +300,7 @@ async function resolve(k,raw){
   const mo={ar:0,fr:1,ja:2};res.mean.sort((a,b)=>mo[a[0]]-mo[b[0]]);
   return res;
 }
-let curQ='';
+let curQ='',curRaw='';
 
 function enrich(heads,res){
   const used=new Set();
@@ -345,7 +348,7 @@ function attach(heads,res,k){
   heads.splice(0,heads.length,...grouped);
 }
 async function search(raw){
-  const s=raw.trim();curQ=esc(s);const my=++seq;
+  const s=raw.trim();curQ=esc(s);curRaw=s;const my=++seq;
   if(!s){home();return}
   if(!META){out.innerHTML='<p class="empty">Still loading…</p>';return}
   let k=norm(s),res=await resolve(k,s);
@@ -417,28 +420,39 @@ function rowHTML(e){
   const word=l==='ja'?rubyHTML(e[4]||e[1]):esc(e[1]);
   return `<div class="row"><span class="lg">${l.toUpperCase()}</span> <button class="w sm ${l==='ar'||l==='ja'?l:''}" data-s="${esc(e[1])}">${word}</button> <span class="def1">${first(e[3])}</span></div>`;
 }
+const getLP=()=>{try{return JSON.parse(localStorage.getItem('fwd-lp')||'{}')}catch(e){return{}}};
+function setPref(l){try{const m=getLP();m[norm(curRaw)]=l;localStorage.setItem('fwd-lp',JSON.stringify(m))}catch(e){}}
 function renderAll(){
+  REG=[];
   const heads=shown.filter(x=>x[0]==='head').map(x=>x[1]);
   const forms=shown.filter(x=>x[0]==='form').map(x=>x[1]);
   const trans=shown.filter(x=>x[0]==='trans').map(x=>x[1]);
   const mean=shown.filter(x=>x[0]==='mean').map(x=>x[1]);
-  const mainLang=forms.length?null:(heads[0]&&heads[0][0]);
+  const avail=forms.length?[]:[...new Set(heads.map(e=>e[0]))].filter(l=>l!=='x');
+  let mainLang=forms.length?null:(heads[0]&&heads[0][0]);
+  if(avail.length>1){
+    const pref=getLP()[norm(curRaw)];
+    if(pref&&avail.includes(pref))mainLang=pref;
+    else if(/[éèêëàâçîïôûùüœæ]/i.test(curRaw)&&avail.includes('fr'))mainLang='fr';
+  }
   let main=forms.concat(heads.filter(e=>e[0]===mainLang)).slice(0,4);
   if(!main.length){main=trans.filter(e=>e[0]==='en').slice(0,3);for(const e of main)trans.splice(trans.indexOf(e),1)}
   const other=heads.filter(e=>e[0]!==mainLang&&!forms.includes(e));
   const NAME={en:'English',fr:'French',ar:'Arabic',ja:'Japanese'};
-  let h=main.map(card).join('');
+  const NAMEL={en:'English',fr:'Français',ar:'العربية',ja:'日本語'};
+  let h=avail.length>1?`<div class="lsw"><span>Showing</span>${avail.map(l=>`<button class="lpk" data-lang-pick="${l}" aria-pressed="${l===mainLang}">${NAMEL[l]}</button>`).join('')}</div>`:'';
+  h+=main.map(card).join('');
   if(heads.filter(e=>e[0]===mainLang).length>4)h+=heads.filter(e=>e[0]===mainLang).slice(4).map(rowHTML).join('');
-  if(other.length){
+  if(other.length&&avail.length<2){
     const langs=[...new Set(other.map(e=>e[0]))].map(l=>NAME[l]).join(' and ');
-    const full=other.filter(e=>e._tr).slice(0,2),rest=other.filter(e=>!full.includes(e));
+    const full=[],rest=other;
     if(full.length){h+=`<div class="sec">${mainLang===null?'“'+curQ+'” itself':'Same spelling in '+langs}</div>`+full.map(card).join('');}
     if(rest.length)h+=`${full.length?'':`<div class="sec">${mainLang===null?'“'+curQ+'” itself':'Same spelling in '+langs}</div>`}<div class="box">${rest.slice(0,8).map(rowHTML).join('')}</div>`;
   }
   if(false){
     h+=`<div class="sec">${mainLang===null?'“'+curQ+'” itself':'Same spelling in '+langs}</div><div class="box">${other.slice(0,8).map(rowHTML).join('')}</div>`;
   }
-  if(mean.length)h+=`<div class="sec">${main.length?'Other words for “'+curQ+'”':'Words meaning “'+curQ+'”'}</div><div class="box">${mean.slice(0,10).map(rowHTML).join('')}</div>`;
+  if(mean.length&&(mainLang==='en'||mainLang===null||!main.length))h+=`<div class="sec">${main.length?'Other words for “'+curQ+'”':'Words meaning “'+curQ+'”'}</div><div class="box">${mean.slice(0,10).map(rowHTML).join('')}</div>`;
   if(trans.length){
     const tr=trans.slice(0,25).map(rowHTML).join('');
     h+=main.length||mean.length?`<details class="rel"><summary>Related words (${Math.min(trans.length,25)})</summary><div class="box">${tr}</div></details>`:`<div class="sec">Related words</div><div class="box">${tr}</div>`;
@@ -488,6 +502,7 @@ async function status(){
   st.textContent=ok?'Ready offline ✓':'Ready (online)';st.classList.toggle('ok',!!ok);
 }
 
+const deacc=t=>String(t).normalize('NFD').replace(/[\u0300-\u036f]/g,'').normalize('NFC');
 /* ---------- speech ---------- */
 const VL={en:'en-US',ar:'ar-SA',ja:'ja-JP',fr:'fr-FR'};
 function say(text,l,btn){
@@ -521,18 +536,24 @@ function hl(t,w){
   const e=esc(t);if(!w||!/^[\p{L}' -]+$/u.test(w))return e;
   try{return e.replace(new RegExp('(^|[^\\p{L}])('+w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\p{L}*)','giu'),'$1<mark>$2</mark>')}catch(x){return e}
 }
-async function openEx(w){
-  $('sh').textContent='Examples: '+w;$('sb').innerHTML='<p class="empty">Loading…</p>';
+async function openEx(w,ent){
+  $('sh').textContent=w;$('sb').innerHTML='<p class="empty">Loading…</p>';
   $('sheet').classList.add('open');$('sheet').setAttribute('aria-hidden','false');
-  const ex=await examples(w);
-  $('sb').innerHTML=ex.length?ex.map(([en,ar,ja,fr])=>`<div class="exs">${
+  let ex=await examples(w);
+  if(ent&&(ent[0]==='en'||ent[0]==='fr')){
+    const col=ent[0]==='en'?0:3;const base=deacc(String(w).toLowerCase());
+    const re=new RegExp('(^|[^\\p{L}])'+base.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'u');
+    ex=ex.filter(x=>x[col]&&re.test(deacc(x[col].toLowerCase())));
+  }
+  const defsH=ent&&ent[3]&&ent[3].length?`<div class="sec" style="margin-top:4px">Meaning</div><div class="exs" style="padding:6px 12px">${defs(ent[3])}</div>`:'';
+  $('sb').innerHTML=defsH+(ex.length?'<div class="sec">Examples</div>':'')+(ex.length?ex.map(([en,ar,ja,fr])=>`<div class="exs">${
     [['en',en],['ar',ar],['ja',ja],['fr',fr]].filter(x=>x[1]).map(([l,t])=>`<div class="exl ${l}"><span class="code">${l.toUpperCase()}</span><div class="t" lang="${l}">${l==='ja'?rubyHTML(t):hl(t,w)}</div>${spk(l,l==='ja'?reading(t):t)}</div>`).join('')
-  }</div>`).join('')+'<p class="help" style="text-align:center">Sentences from Tatoeba (CC BY 2.0 FR)</p>':'<p class="empty">No example sentences for this word yet.</p>';
+  }</div>`).join('')+'<p class="help" style="text-align:center">Sentences from Tatoeba (CC BY 2.0 FR)</p>':(defsH?'':'<p class="empty">No example sentences for this word yet.</p>'));
 }
 function closeEx(){$('sheet').classList.remove('open');$('sheet').setAttribute('aria-hidden','true');try{speechSynthesis.cancel()}catch(e){}}
 $('sbg').addEventListener('click',closeEx);$('scl').addEventListener('click',closeEx);
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeEx()});
-$('sheet').addEventListener('click',e=>{const b=e.target.closest('[data-say]');if(b)say(b.dataset.say,b.dataset.lang,b)});
+$('sheet').addEventListener('click',e=>{const b=e.target.closest('[data-say]');if(b){say(b.dataset.say,b.dataset.lang,b);return}const a=e.target.closest('[data-s]');if(a){closeEx();q.value=a.dataset.s;search(q.value);scrollTo(0,0)}});
 
 /* ---------- events ---------- */
 let t=null;
@@ -542,10 +563,11 @@ $('x').addEventListener('click',()=>{q.value='';home();q.focus()});
 out.addEventListener('click',e=>{
   if(e.target.id==='save')return saveAll();
   const sp=e.target.closest('[data-say]');if(sp){say(sp.dataset.say,sp.dataset.lang,sp);return}
-  const xb=e.target.closest('[data-ex]');if(xb){openEx(xb.dataset.ex);return}
+  const xb=e.target.closest('[data-ex]');if(xb){openEx(xb.dataset.ex,REG[+xb.dataset.r]);return}
+  const lc=e.target.closest('[data-lang-pick]');if(lc){setPref(lc.dataset.langPick);search(q.value);return}
   const b=e.target.closest('[data-s]');if(!b)return;q.value=b.dataset.s;search(q.value);scrollTo(0,0);
 });
-for(const [id,cls] of [['tf','nofuri'],['tr','norom'],['td','nodef']]){
+for(const [id,cls] of [['tf','nofuri'],['tr','norom']]){
   const b=$(id);
   b.addEventListener('click',()=>{const on=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',on);document.body.classList.toggle(cls,!on);try{localStorage.setItem('fwd-'+id,on?'1':'0')}catch(e){}});
   try{if(localStorage.getItem('fwd-'+id)==='0')b.click()}catch(e){}
