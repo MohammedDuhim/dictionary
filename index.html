@@ -45,7 +45,7 @@ h1{font-size:22px;margin:0;font-weight:800;letter-spacing:-.01em}
 </style>
 <header class="top"><div class="wrap">
   <div class="row1"><h1>Four-way dictionary</h1><span class="st" id="st">Starting…</span></div>
-  <div class="sb"><input id="q" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Word or phrase: English, عربي, 日本語, français" enterkeyhint="search"><button id="x" aria-label="Clear">×</button></div>
+  <div class="sb"><input id="q" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Search: EN · عربي · 日本語 · FR" enterkeyhint="search"><button id="x" aria-label="Clear">×</button></div>
   <div class="pills">
     <button class="pill" id="tf" aria-pressed="true">Furigana</button>
     <button class="pill" id="tr" aria-pressed="true">Romanization</button>
@@ -70,7 +70,7 @@ ol.d a{color:var(--acc);cursor:pointer}
 body.nodef ol.d{display:none}
 .sense{font-size:13.5px;color:var(--mute);margin:12px 0 0;font-style:italic}
 .ln{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;padding:6px 0;border-top:1px solid var(--line);align-items:baseline}
-.code{font-size:12px;font-weight:700;color:var(--mute)}
+.code{font-size:12px;font-weight:700;color:var(--mute);font-family:-apple-system,system-ui,sans-serif}
 .ws{display:flex;flex-wrap:wrap;gap:2px 16px;align-items:baseline}
 .w{border:0;background:none;padding:2px 0;text-align:start;font-size:19px}
 .w:active{color:var(--acc)}
@@ -138,12 +138,13 @@ const cleanRom=s=>String(s||'').normalize('NFD').replace(/[̀́]/g,'').normalize
 
 /* ---------- shards ---------- */
 const mem=new Map();
-async function shard(name){
+function shard(name){
   if(mem.has(name)){const v=mem.get(name);mem.delete(name);mem.set(name,v);return v}
-  const r=await fetch(name+'.json');if(!r.ok)throw new Error('missing '+name);
-  const v=await r.json();mem.set(name,v);
-  while(mem.size>10)mem.delete(mem.keys().next().value);
-  return v;
+  const p=fetch(name+'.json').then(r=>{if(!r.ok)throw new Error('missing '+name);return r.json()});
+  p.catch(()=>mem.delete(name));
+  mem.set(name,p);
+  while(mem.size>12)mem.delete(mem.keys().next().value);
+  return p;
 }
 function bin(a,x,f){let lo=0,hi=a.length;while(lo<hi){const m=(lo+hi)>>1;if(f(a[m])<x)lo=m+1;else hi=m}return lo}
 async function rowsAt(k){
@@ -154,8 +155,29 @@ async function lookupKey(k){
   const rows=await rowsAt(k);const p=bin(rows,k,r=>r[0]);
   return {row:rows[p]&&rows[p][0]===k?rows[p]:null,rows,p};
 }
+const AR_OK=w=>/[\u0600-\u06ff]/.test(w)&&!/[A-Za-z{}|&]/.test(w);
+const JA_FIX=w=>String(w).replace(/[（(][^）)]*[）)]/g,'').trim();
+function cleanList(l,list){
+  const out=[],seen=new Set();
+  for(let x of list){
+    let w=String(x[0]||'').trim().replace(/[\s,、，;]+$/,'');if(w!==x[0])x=[w,...x.slice(1).map((v,i)=>i===0&&l==='ja'?String(v).replace(/[\s,、，;]+$/,''):v)];
+    if(l==='ar'&&!AR_OK(w))continue;
+    if(l==='ja'){const f=JA_FIX(w).replace(/[\s,、，;]+$/,'');if(f!==w){if(!f||/[\[\]()（）]/.test(f))continue;const rb=String(x[1]||'').replace(/\{([^|}]+)\|[^}]+\}/g,'$1');x=[f,rb===f?x[1]:f,x[2]];w=f}else if(/[\[\]]/.test(w))continue}
+    const n=norm(w);if(!w||seen.has(n))continue;seen.add(n);out.push(x);
+  }
+  return out;
+}
+function tidy(e){
+  if(!e||e._c)return e;e._c=1;
+  if(e[0]==='en'){for(const b of e[4]){b[1]=cleanList('ar',b[1]);b[2]=cleanList('fr',b[2]);b[3]=cleanList('ja',b[3])}
+    const n=b=>b[1].length+b[2].length+b[3].length;e[4]=e[4].filter(n);
+    const narrow=b=>/\b(male|female|young|baby|slang|derogatory|pejorative|vulgar|offensive|informal|colloquial|figurative|archaic|obsolete|dated|rare|dialect|regional|specific|ellipsis|person|man|woman)\b/i.test(b[0])?1:0;
+    e[4]=e[4].map((b,i)=>[b,i]).sort((a,b)=>narrow(a[0])-narrow(b[0])||a[1]-b[1]).map(x=>x[0]);}
+  else if(e[0]==='x'){e[5]=cleanList('en',e[5]);e[6]=cleanList('ar',e[6]);e[7]=cleanList('fr',e[7]);e[8]=cleanList('ja',e[8])}
+  return e;
+}
 async function entry(id){
-  const j=bin(META.e,id+1,x=>x)-1;const s=await shard(PFX+'e'+j);return s[id-META.e[j]];
+  const j=bin(META.e,id+1,x=>x)-1;const s=await shard(PFX+'e'+j);return tidy(s[id-META.e[j]]);
 }
 
 /* ---------- guessing base forms when nothing matches ---------- */
@@ -178,7 +200,21 @@ const JA_RULES=[['ませんでした','る'],['ました','る'],['ません','�
  ['って','う'],['って','つ'],['って','る'],['いて','く'],['いで','ぐ'],['して','す'],['んで','ぬ'],['んで','ぶ'],['んで','む'],
  ['わない','う'],['かない','く'],['さない','す'],['たない','つ'],['なない','ぬ'],['ばない','ぶ'],['まない','む'],['らない','る'],['がない','ぐ'],
  ['かった','い'],['くない','い'],['くて','い'],['く','い'],['しない','する'],['した','する'],['します','する'],['きた','くる'],['こない','くる']];
-function jaStems(k){const c=new Set();for(const [a,b] of JA_RULES)if(k.endsWith(a)&&k.length>a.length)c.add(k.slice(0,-a.length)+b);return [...c]}
+const RK={kya:'きゃ',kyu:'きゅ',kyo:'きょ',sha:'しゃ',shu:'しゅ',sho:'しょ',cha:'ちゃ',chu:'ちゅ',cho:'ちょ',nya:'にゃ',nyu:'にゅ',nyo:'にょ',hya:'ひゃ',hyu:'ひゅ',hyo:'ひょ',mya:'みゃ',myu:'みゅ',myo:'みょ',rya:'りゃ',ryu:'りゅ',ryo:'りょ',gya:'ぎゃ',gyu:'ぎゅ',gyo:'ぎょ',ja:'じゃ',ju:'じゅ',jo:'じょ',bya:'びゃ',byu:'びゅ',byo:'びょ',pya:'ぴゃ',pyu:'ぴゅ',pyo:'ぴょ',shi:'し',chi:'ち',tsu:'つ',ji:'じ',fu:'ふ',ka:'か',ki:'き',ku:'く',ke:'け',ko:'こ',sa:'さ',su:'す',se:'せ',so:'そ',ta:'た',te:'て',to:'と',na:'な',ni:'に',nu:'ぬ',ne:'ね',no:'の',ha:'は',hi:'ひ',he:'へ',ho:'ほ',ma:'ま',mi:'み',mu:'む',me:'め',mo:'も',ya:'や',yu:'ゆ',yo:'よ',ra:'ら',ri:'り',ru:'る',re:'れ',ro:'ろ',wa:'わ',wo:'を',ga:'が',gi:'ぎ',gu:'ぐ',ge:'げ',go:'ご',za:'ざ',zu:'ず',ze:'ぜ',zo:'ぞ',da:'だ',de:'で',do:'ど',ba:'ば',bi:'び',bu:'ぶ',be:'べ',bo:'ぼ',pa:'ぱ',pi:'ぴ',pu:'ぷ',pe:'ぺ',po:'ぽ',a:'あ',i:'い',u:'う',e:'え',o:'お'};
+function romaKana(s){
+  s=s.toLowerCase().replace(/ā/g,'aa').replace(/ī/g,'ii').replace(/ū/g,'uu').replace(/ē/g,'ei').replace(/ō/g,'ou').replace(/n'/g,'N').replace(/[\s'-]/g,'');
+  let o='',i=0;
+  while(i<s.length){
+    if(s[i]==='N'){o+='ん';i++;continue}
+    if(i+1<s.length&&s[i]===s[i+1]&&!'aeioun'.includes(s[i])){o+='っ';i++;continue}
+    let hit=false;for(const L of [3,2,1]){const t=RK[s.slice(i,i+L)];if(t&&s.slice(i,i+L).length===L){o+=t;i+=L;hit=true;break}}
+    if(hit)continue;
+    if(s[i]==='n'){o+='ん';i++;continue}
+    return null;
+  }
+  return o.length>=2?o:null;
+}
+function jaStems(k){const c=new Set();for(const a of ['する','します','しました','して','した','しない'])if(k.endsWith(a)&&/[\u3400-\u9fff]/.test(k.slice(0,-a.length)))c.add(k.slice(0,-a.length));for(const [a,b] of JA_RULES)if(k.endsWith(a)&&k.length>a.length)c.add(k.slice(0,-a.length)+b);return [...c]}
 const ART=/^(le |la |les |l'|un |une |des |se |s'|to |a |an |the )/;
 
 /* ---------- rendering ---------- */
@@ -239,20 +275,23 @@ function card(e){
 
 /* ---------- search ---------- */
 let seq=0,shown=[];
-async function resolve(k){
-  k=String(k);
+async function resolve(k,raw){
+  k=String(k);const rq=String(raw||'').trim();
   const {row,rows,p}=await lookupKey(k);
   const res={head:[],trans:[],mean:[],forms:[],rows,p};
   if(!row)return res;
-  for(const ref of row[1]){
-    if(typeof ref==='string'){const [lk,lab]=ref.split('|');res.forms.push([lk,lab]);continue}
-    const e=await entry(ref);
+  const ids=row[1].filter(r=>typeof r!=='string');
+  const ents=await Promise.all(ids.map(entry));
+  for(const ref of row[1])if(typeof ref==='string'){const [lk,lab]=ref.split('|');res.forms.push([lk,lab])}
+  for(const e of ents){
     if(e[0]!=='x'&&(norm(e[1])===k||(e[0]==='ja'&&norm(reading(e[4]))===k)))res.head.push(e);
     else if(e[0]==='en'||e[0]==='x')res.trans.push(e);
     else res.mean.push(e);
   }
   const ord={en:0,fr:1,ar:2,ja:3};
-  const rank=e=>(e[1]===e[1].toLowerCase()?0:4)+(e[0]==='en'?(e[4].length?0:1):2)+(e[2]==='name'?3:0);
+  const hw=e=>e[0]==='x'?e[2]:e[1];
+  const exact=e=>!rq?0:hw(e)===rq?0:hw(e).toLowerCase()===rq.toLowerCase()?10:20;
+  const rank=e=>exact(e)+(rq?0:(e[1]===e[1].toLowerCase()?0:4))+(e[0]==='en'?(e[4].length?0:3):2)+(e[2]==='name'?3:0);
   res.head.sort((a,b)=>rank(a)-rank(b)||ord[a[0]]-ord[b[0]]);
   const tw=e=>e[0]==='en'?100+e[4].length:0;res.trans.sort((a,b)=>tw(b)-tw(a));
   const mo={ar:0,fr:1,ja:2};res.mean.sort((a,b)=>mo[a[0]]-mo[b[0]]);
@@ -293,7 +332,7 @@ function attach(heads,res,k){
     const gl=g=>String(g).toLowerCase().replace(/\s*\(.*?\)\s*/g,' ').trim();
     c=tgt.find(e=>(e[3]||[]).some(g=>en.some(w=>gl(g)===w.toLowerCase()||gl(g).split(/[,;] */).includes(w.toLowerCase()))));
     if(!c)try{c=tgt.find(e=>(e[3]||[]).some(g=>en.some(w=>reE(w).test(g))))}catch(x){}
-    c=c||tgt[0];
+    if(!c){if(t[0]==='en'&&!tgt[0]._tr&&!tgt.some(e=>(e[3]||[]).length&&!/\b(form|plural) of\b/i.test(e[3][0])))c=tgt[0];else continue}
     const T=c._tr||(c._tr={en:[],ar:[],fr:[],ja:[]});
     const add=(l,list)=>{for(const x of list){if(/[(（]/.test(x[0]))continue;const n=norm(x[0]);if(!T[l].some(y=>norm(y[0])===n)&&T[l].length<6)T[l].push(x)}};
     add('en',en.map(w=>[w]));
@@ -301,20 +340,34 @@ function attach(heads,res,k){
     used.add(t);
   }
   res.trans=res.trans.filter(x=>!used.has(x));
-  heads.sort((a,b)=>(b._tr?1:0)-(a._tr?1:0));
+  const order=[...new Set(heads.map(e=>e[0]))];
+  const grouped=order.flatMap(l=>{const g=heads.filter(e=>e[0]===l);return g.filter(e=>e._tr).concat(g.filter(e=>!e._tr))});
+  heads.splice(0,heads.length,...grouped);
 }
 async function search(raw){
   const s=raw.trim();curQ=esc(s);const my=++seq;
   if(!s){home();return}
   if(!META){out.innerHTML='<p class="empty">Still loading…</p>';return}
-  let k=norm(s),res=await resolve(k);
+  let k=norm(s),res=await resolve(k,s);
   if(!res.head.length&&!res.trans.length&&!res.mean.length&&!res.forms.length&&ART.test(k)){const k2=k.replace(ART,'');const r2=await resolve(k2);if(r2.head.length||r2.trans.length||r2.mean.length||r2.forms.length){k=k2;res=r2}}
+  const nothing=r=>!r.head.length&&!r.forms.length&&!r.trans.length&&!r.mean.length;
+  let note='';
+  if(nothing(res)&&/[\u0600-\u06ff]/.test(k)){
+    for(const p of ['وال','فال','بال','كال','لل','ال','و','ف','ب','ل','ك']){
+      if(k.startsWith(p)&&k.length-p.length>=2){const k2=k.slice(p.length);let r2=await resolve(k2,'');if(nothing(r2)&&p.endsWith('ال')===false&&k2.startsWith('ال')){const k3=k2.slice(2);const r3=await resolve(k3,'');if(!nothing(r3)){r2=r3}}
+        if(!nothing(r2)){note=`Showing results without the prefix “${esc(p)}”`;res=r2;k=norm(r2.head[0]?r2.head[0][1]:k2);break}}
+    }
+  }
+  if(!res.head.length&&/^[a-z' -]+$/i.test(s)){
+    const kana=romaKana(s);
+    if(kana){const r2=await resolve(norm(kana),kana);if(r2.head.length){note=`Japanese: ${esc(kana)} (from romaji)`;res={...r2,head:res.head.concat(r2.head)};}}
+  }
   let guess=[];
   if(!res.head.length&&!res.forms.length){
     for(const c of [...enStems(k),...jaStems(k)]){const r=await resolve(c);if(r.head.length)guess.push([c,r.head[0][1]])}
   }
   if(my!==seq)return;
-  let html='',list=[];
+  let html=note?`<div class="form">${note}</div>`:'',list=[];
   const forms=[];
   for(const [lk,lab] of res.forms.slice(0,6)){
     const r=await resolve(lk);
@@ -323,12 +376,14 @@ async function search(raw){
   }
   forms.sort((a,b)=>b.good-a.good);
   const ajHead=/[\u0600-\u06ff\u3040-\u9fff]/.test(s)&&res.head.length>0;
-  const keepF=ajHead?[]:forms.filter((f,i)=>i===0||f.good>0).slice(0,3);
+  const strong=res.head.some(e=>e[0]!=='en'&&e[0]!=='x'&&e[3].length&&!/\b(form|plural|spelling) of\b/i.test(e[3][0]));
+  const keepF=ajHead?[]:forms.filter(f=>!(f.lab==='form'&&res.head.length)).filter((f,i)=>i===0||f.good>0).slice(0,1);
   for(const f of keepF){
     const name=f.r.head[0]?f.r.head[0][1]:f.lk;
     html+=`<div class="form">“${esc(s)}” is ${/^[aeiou]/.test(f.lab)?'an':'a'} ${esc(f.lab)} of <a data-s="${esc(name)}">${esc(name)}</a></div>`;
   }
-  if(keepF[0])for(const e of keepF[0].r.head.slice(0,4))list.push(['form',e]);
+  if(keepF[0]&&!strong)for(const e of keepF[0].r.head.slice(0,4))list.push(['form',e]);
+  let formNote='';if(strong&&keepF.length){formNote=html;html=''}
   if(!res.head.length&&!keepF.length&&guess.length){
     const r=await resolve(norm(guess[0][1]));
     html+=`<div class="form">Showing the base form <a data-s="${esc(guess[0][1])}">${esc(guess[0][1])}</a></div>`;
@@ -343,7 +398,7 @@ async function search(raw){
   for(const e of res.mean)list.push(['mean',e]);
   if(guess.length)html+=`<div class="form">Did you also mean ${guess.slice(0,3).map(([c,n])=>`<a data-s="${esc(n)}">${esc(n)}</a>`).join(', ')}?</div>`;
   shown=list;
-  html+=renderAll();
+  html+=renderAll()+(formNote?`<div class="sec">Also</div>${formNote}`:'');
   const sug=[];for(let i=res.p;i<res.rows.length&&sug.length<12;i++){const r=res.rows[i];if(!r[0].startsWith(k))break;if(r[0]!==k)sug.push(r[2]||r[0])}
   if(sug.length)html+=`<div class="sec">Starting with “${esc(s)}”</div><div class="chips">${sug.map(x=>`<button class="chip w" data-s="${esc(x)}">${esc(x)}</button>`).join('')}</div>`;
   if(!list.length&&!sug.length&&!guess.length)html='<p class="empty">Not found in the offline dictionary.</p>';
@@ -376,6 +431,11 @@ function renderAll(){
   if(heads.filter(e=>e[0]===mainLang).length>4)h+=heads.filter(e=>e[0]===mainLang).slice(4).map(rowHTML).join('');
   if(other.length){
     const langs=[...new Set(other.map(e=>e[0]))].map(l=>NAME[l]).join(' and ');
+    const full=other.filter(e=>e._tr).slice(0,2),rest=other.filter(e=>!full.includes(e));
+    if(full.length){h+=`<div class="sec">${mainLang===null?'“'+curQ+'” itself':'Same spelling in '+langs}</div>`+full.map(card).join('');}
+    if(rest.length)h+=`${full.length?'':`<div class="sec">${mainLang===null?'“'+curQ+'” itself':'Same spelling in '+langs}</div>`}<div class="box">${rest.slice(0,8).map(rowHTML).join('')}</div>`;
+  }
+  if(false){
     h+=`<div class="sec">${mainLang===null?'“'+curQ+'” itself':'Same spelling in '+langs}</div><div class="box">${other.slice(0,8).map(rowHTML).join('')}</div>`;
   }
   if(mean.length)h+=`<div class="sec">${main.length?'Other words for “'+curQ+'”':'Words meaning “'+curQ+'”'}</div><div class="box">${mean.slice(0,10).map(rowHTML).join('')}</div>`;
