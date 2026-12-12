@@ -116,6 +116,7 @@ body.norom .rm,body.norom .rmh{display:none}
 .lb{display:inline-block;font-size:11px;font-weight:600;line-height:1.5;padding:0 6px;border-radius:6px;margin-inline-start:5px;vertical-align:middle;font-style:normal;font-family:-apple-system,system-ui,sans-serif}
 .lb.reg{background:light-dark(#fff1e0,#3a2a12);color:light-dark(#b35c00,#ffb45c)}
 .lb.dia{background:light-dark(#f1e8ff,#2b2142);color:light-dark(#6b35c9,#c4a5ff)}
+.via{font-size:12px;color:var(--mute);font-style:italic;align-self:center;direction:ltr}
 .empty{color:var(--mute);text-align:center;padding:30px 10px;font-size:15px}
 .help{font-size:14px;color:var(--mute);line-height:1.6}
 .save{display:block;width:100%;margin-top:12px;border:0;background:var(--acc);color:#fff;border-radius:12px;padding:13px;font-weight:700;min-height:48px}
@@ -448,6 +449,7 @@ async function search(raw){
   }
   if(model)sortRows(model);
   if(model&&model.lang!=='en')await pivot(model);
+  if(model&&model.lang==='en'){model.mean=base._mean;await fillGaps(model)}
   if(my!==seq)return;
   REG=[];
   const NAMEL={en:'English',fr:'Français',ar:'العربية',ja:'日本語'};
@@ -512,6 +514,59 @@ function transModel(q,base,k){
   }
   return m.rows.en.length?m:null;
 }
+function baseCandidates(m){
+  const w=String(m.word).toLowerCase(),c=[];
+  for(const [,g] of m.defs)for(const d of g){
+    const r=/(?:state|quality|condition|fact|characteristic|property) of being (?:a |an )?([a-z-]+)/i.exec(d)||/^in an? ([a-z-]+) (?:manner|way)/i.exec(d)||/^(?:the )?act of ([a-z-]+ing)\b/i.exec(d);
+    if(r&&r[1].toLowerCase()!==w)c.push(r[1].toLowerCase());
+  }
+  const suf=[['iousness','ious'],['ness',''],['ity','e'],['ity',''],['ically','ic'],['ily','y'],['ly',''],['ment',''],['ation','ate'],['ation',''],['ance',''],['ence','ent'],['er',''],['ism',''],['ist','']];
+  for(const [a,b] of suf)if(w.endsWith(a)&&w.length-a.length>=3)c.push(w.slice(0,-a.length)+b);
+  return [...new Set(c)].slice(0,4);
+}
+async function fillGaps(m){
+  const miss=()=>['ar','ja','fr'].filter(l=>l!==m.lang&&!m.rows[l].length);
+  if(!miss().length)return;
+  m.via=m.via||{};
+  const take=(l,list,via)=>{if(!list||!list.length||m.rows[l].length)return;pushW(m.rows,l,list.slice(0,3),3);if(m.rows[l].length)m.via[l]=via};
+  const self=norm(m.word);
+  /* 0: words whose own definition is exactly this word */
+  for(const e of m.mean||[]){
+    const l=e[0];if(!['ar','ja','fr'].includes(l)||m.rows[l].length>=3||!miss().includes(l)&&m.rows[l].length)continue;
+    const heads=glossHeads((e[3]||[]).slice(0,2)).map(x=>norm(x));
+    if(!heads.slice(0,3).includes(self))continue;
+    const lb=entLabel(e);
+    const item=l==='ar'?(AR_OK(e[1])?[e[1],e[4]||'',...(lb?[lb]:[])]:null):l==='fr'?[e[1],e[4]||'',...(lb?[lb]:[])]:[e[1],e[4]||e[1],e[5]||'',...(lb?[lb]:[])];
+    if(item)pushW(m.rows,l,[item],3);
+  }
+  if(!miss().length)return;
+  const stem=(a,b)=>{a=norm(a);b=norm(b);let i=0;while(i<a.length&&i<b.length&&a[i]===b[i])i++;return i>=5&&i>=Math.min(a.length,b.length)-4};
+  const fromX=(e,via)=>{for(const [l,i] of [['ar',6],['fr',7],['ja',8]])take(l,cleanList(l,e[i]),via)};
+  const seen=new Set([self]);let syn=[];
+  /* 1: through the translations already on the card */
+  const known=[];for(const l of ['fr','ja','ar'])for(const x of m.rows[l].slice(0,2))known.push(x[0]);
+  for(const r of await Promise.all(known.slice(0,4).map(w=>resolve(norm(w),w))))
+    for(const e of r.trans.concat(r.head)){
+      if(e[0]==='x'){if(e[5].length>3||!e[5].some(x=>norm(x[0])===self))continue;const o=e[5].map(x=>x[0]).filter(x=>norm(x)!==self);fromX(e,o[0]||m.word);syn.push(...o)}
+      else if(e[0]==='en'&&stem(e[1],m.word))syn.push(e[1]);
+    }
+  /* 2: synonyms (two steps), 3: base word */
+  for(let depth=0;depth<2&&miss().length;depth++){
+    const next=[];
+    const list=[...new Set(syn)].filter(w=>!seen.has(norm(w))).slice(0,4);list.forEach(w=>seen.add(norm(w)));
+    for(const [w,r] of (await Promise.all(list.map(w=>resolve(norm(w),w)))).map((r,i)=>[list[i],r])){
+      const e=r.head.find(x=>x[0]==='en'&&x[4].length);
+      if(e)for(const l of miss()){const k=l==='ar'?1:l==='fr'?2:3;const b=e[4].find(b=>b[k].length);if(b)take(l,b[k],w)}
+      for(const x of r.trans)if(x[0]==='x'&&x[5].length<=3&&x[5].some(y=>norm(y[0])===norm(w))){fromX(x,w);next.push(...x[5].map(y=>y[0]))}
+    }
+    syn=next;
+  }
+  for(const c of baseCandidates(m)){
+    if(!miss().length)break;
+    const r=await resolve(norm(c),c);const e=r.head.find(x=>x[0]==='en'&&x[4].length);if(!e)continue;
+    for(const l of miss()){const k=l==='ar'?1:l==='fr'?2:3;const b=e[4].find(b=>b[k].length);if(b)take(l,b[k],c)}
+  }
+}
 async function pivot(m){
   const need=['ar','ja','fr'].filter(l=>l!==m.lang&&!m.rows[l].length);
   if(!need.length)return;
@@ -531,7 +586,8 @@ function modelHTML(m){
   const row=l=>{
     const list=m.rows[l];
     const inner=!list.length?'<span class="none">—</span>':l==='en'?list.map(([w])=>`<button class="w" data-s="${esc(w)}">${esc(w)}</button>`).join(''):words(l,list);
-    return `<div class="ln ${l}"><span class="code">${l.toUpperCase()}</span><div class="ws">${inner}</div>${list.length?spk(l,l==='en'?list.map(x=>x[0]).join(', '):sayRow(l,list)):'<span></span>'}</div>`;
+    const via=m.via&&m.via[l]?`<span class="via">via ${esc(m.via[l])}</span>`:'';
+    return `<div class="ln ${l}"><span class="code">${l.toUpperCase()}</span><div class="ws">${inner}${via}</div>${list.length?spk(l,l==='en'?list.map(x=>x[0]).join(', '):sayRow(l,list)):'<span></span>'}</div>`;
   };
   return `<article class="card"><div class="hd"><span class="lg">${L.toUpperCase()}</span>${head}<span class="ics">${exb(m.word,m)}${spk(L,sayW)}</span></div>`+
     (sub?`<div class="sub">${sub}</div>`:'')+(m.plural?`<div class="rmh" style="font-style:normal">plural: <span class="ar" style="font-size:19px">${esc(m.plural)}</span></div>`:'')+
