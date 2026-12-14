@@ -449,7 +449,7 @@ async function search(raw){
   }
   if(model)sortRows(model);
   if(model&&model.lang!=='en')await pivot(model);
-  if(model&&model.lang==='en'){model.mean=base._mean;await fillGaps(model)}
+  if(model&&model.lang==='en'){model.mean=base._mean;await applyFills(model);await fillGaps(model)}
   if(my!==seq)return;
   REG=[];
   const NAMEL={en:'English',fr:'Français',ar:'العربية',ja:'日本語'};
@@ -547,7 +547,7 @@ async function fillGaps(m){
   const known=[];for(const l of ['fr','ja','ar'])for(const x of m.rows[l].slice(0,2))known.push(x[0]);
   for(const r of await Promise.all(known.slice(0,4).map(w=>resolve(norm(w),w))))
     for(const e of r.trans.concat(r.head)){
-      if(e[0]==='x'){if(e[5].length>3||!e[5].some(x=>norm(x[0])===self))continue;const o=e[5].map(x=>x[0]).filter(x=>norm(x)!==self);fromX(e,o[0]||m.word);syn.push(...o)}
+      if(e[0]==='x'){if(e[5].length>3||!e[5].some(x=>norm(x[0])===self))continue;const o=e[5].map(x=>x[0]).filter(x=>norm(x)!==self);fromX(e,o[0]||m.word);syn.push(...o.filter(x=>stem(x,m.word)))}
       else if(e[0]==='en'&&stem(e[1],m.word))syn.push(e[1]);
     }
   /* 2: synonyms (two steps), 3: base word */
@@ -557,7 +557,7 @@ async function fillGaps(m){
     for(const [w,r] of (await Promise.all(list.map(w=>resolve(norm(w),w)))).map((r,i)=>[list[i],r])){
       const e=r.head.find(x=>x[0]==='en'&&x[4].length);
       if(e)for(const l of miss()){const k=l==='ar'?1:l==='fr'?2:3;const b=e[4].find(b=>b[k].length);if(b)take(l,b[k],w)}
-      for(const x of r.trans)if(x[0]==='x'&&x[5].length<=3&&x[5].some(y=>norm(y[0])===norm(w))){fromX(x,w);next.push(...x[5].map(y=>y[0]))}
+      for(const x of r.trans)if(x[0]==='x'&&x[5].length<=3&&x[5].some(y=>norm(y[0])===norm(w))){fromX(x,w);next.push(...x[5].map(y=>y[0]).filter(y=>stem(y,m.word)||stem(y,w)))}
     }
     syn=next;
   }
@@ -572,10 +572,15 @@ async function pivot(m){
   if(!need.length)return;
   const ws=m.rows.en.slice(0,3).map(x=>x[0]);
   const rs=await Promise.all(ws.map(w=>resolve(norm(w),w)));
-  for(const r of rs){
-    const e=r.head.find(x=>x[0]==='en'&&x[4].length);if(!e)continue;
-    const b=e[4][0];const src={ar:b[1],fr:b[2],ja:b[3]};
-    for(const l of need)pushW(m.rows,l,src[l].slice(0,2),6);
+  for(let i=0;i<rs.length;i++){
+    const r=rs[i];const e=r.head.find(x=>x[0]==='en'&&x[4].length);
+    if(e){const b=e[4][0];const src={ar:b[1],fr:b[2],ja:b[3]};for(const l of need)pushW(m.rows,l,src[l].slice(0,2),6)}
+  }
+  const still=need.filter(l=>!m.rows[l].length);
+  if(still.length){
+    const fs=await Promise.all(ws.map(getFill));
+    m.via=m.via||{};
+    for(const f of fs){if(!f)continue;for(const l of still)if(!m.rows[l].length&&f[l]&&f[l].length){pushW(m.rows,l,cleanList(l,f[l]).slice(0,2),6);const v=viaOf(f[l]);if(v==='machine translation')m.via[l]=v}}
   }
 }
 function modelHTML(m){
@@ -655,7 +660,7 @@ function home(){
 }
 
 /* ---------- offline saving ---------- */
-function files(){const f=[];for(let i=0;i<META.k.length;i++)f.push(PFX+'k'+i);for(let i=0;i<META.e.length;i++)f.push(PFX+'e'+i);if(XM){for(let i=0;i<XM.k.length;i++)f.push(PFX+'xk'+i);for(let i=0;i<XM.s.length;i++)f.push(PFX+'xs'+i)}return f.map(x=>x+'.json')}
+function files(){const f=[];for(let i=0;i<META.k.length;i++)f.push(PFX+'k'+i);for(let i=0;i<META.e.length;i++)f.push(PFX+'e'+i);if(XM){for(let i=0;i<XM.k.length;i++)f.push(PFX+'xk'+i);for(let i=0;i<XM.s.length;i++)f.push(PFX+'xs'+i)}if(FM){for(let i=0;i<FM.k.length;i++)f.push(PFX+'f'+i)}return f.map(x=>x+'.json')}
 async function savedCount(){
   if(!('caches' in window))return -1;
   try{const c=await caches.open(DATA);const ks=await c.keys();return ks.length}catch(e){return -1}
@@ -704,6 +709,24 @@ function say(text,l,btn){
   }catch(e){}
 }
 try{speechSynthesis.getVoices()}catch(e){}
+/* ---------- pre-computed fills (dictionary routes + checked machine translation) ---------- */
+let FM=null;
+async function fmeta(){if(!FM){const r=await fetch('fmeta.json');FM=await r.json()}return FM}
+async function getFill(w){
+  try{
+    const m=await fmeta();const k=norm(w);
+    const i=Math.max(0,bin(m.k,k,x=>x)-(m.k[bin(m.k,k,x=>x)]===k?0:1));
+    const rows=await shard(PFX+'f'+i);const p=bin(rows,k,r=>r[0]);
+    return rows[p]&&rows[p][0]===k?rows[p][1]:null;
+  }catch(e){return null}
+}
+const viaOf=list=>{const v=list&&list[0]&&list[0][list[0].length-1];return typeof v==='string'?(v==='machine'?'machine translation':v.startsWith('via:')?v.slice(4):''):''};
+async function applyFills(m){
+  const miss=['ar','ja','fr'].filter(l=>l!==m.lang&&!m.rows[l].length);if(!miss.length)return;
+  const f=(await getFill(m.word))||(curRaw&&norm(curRaw)!==norm(m.word)?await getFill(curRaw):null);if(!f)return;
+  m.via=m.via||{};
+  for(const l of miss)if(f[l]&&f[l].length){pushW(m.rows,l,cleanList(l,f[l]),3);if(m.rows[l].length)m.via[l]=viaOf(f[l])}
+}
 /* ---------- examples ---------- */
 let XM=null;
 async function xmeta(){if(!XM){const r=await fetch('xmeta.json');XM=await r.json()}return XM}
@@ -765,7 +788,7 @@ for(const [id,cls] of [['tf','nofuri'],['tr','norom']]){
 
 /* ---------- start ---------- */
 if('serviceWorker' in navigator){try{navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}}
-fetch('meta.json').then(r=>r.json()).then(async m=>{META=m;try{await xmeta()}catch(e){}status();if(q.value)search(q.value);else home()})
+fetch('meta.json').then(r=>r.json()).then(async m=>{META=m;try{await xmeta()}catch(e){}try{await fmeta()}catch(e){}status();if(q.value)search(q.value);else home()})
  .catch(()=>{st.textContent='Could not load. Open once with internet.';home()});
 }
 </script>
