@@ -580,7 +580,7 @@ async function pivot(m){
   if(still.length){
     const fs=await Promise.all(ws.map(getFill));
     m.via=m.via||{};
-    for(const f of fs){if(!f)continue;for(const l of still)if(!m.rows[l].length&&f[l]&&f[l].length){pushW(m.rows,l,cleanList(l,f[l]).slice(0,2),6);const v=viaOf(f[l]);if(v==='machine translation')m.via[l]=v}}
+    for(const f of fs){if(!f)continue;for(const l of still)if(!m.rows[l].length&&f[l]&&f[l].length){pushW(m.rows,l,cleanList(l,f[l]).slice(0,2),6);const v=viaOf(f[l]);if(v==='machine translation'||v==='unchecked machine translation')m.via[l]=v}}
   }
 }
 function modelHTML(m){
@@ -720,7 +720,7 @@ async function getFill(w){
     return rows[p]&&rows[p][0]===k?rows[p][1]:null;
   }catch(e){return null}
 }
-const viaOf=list=>{const v=list&&list[0]&&list[0][list[0].length-1];return typeof v==='string'?(v==='machine'?'machine translation':v.startsWith('via:')?v.slice(4):''):''};
+const viaOf=list=>{const v=list&&list[0]&&list[0][list[0].length-1];return typeof v==='string'?(v==='machine'?'machine translation':v==='machine?'?'unchecked machine translation':v.startsWith('via:')?v.slice(4):''):''};
 async function applyFills(m){
   const miss=['ar','ja','fr'].filter(l=>l!==m.lang&&!m.rows[l].length);if(!miss.length)return;
   const f=(await getFill(m.word))||(curRaw&&norm(curRaw)!==norm(m.word)?await getFill(curRaw):null);if(!f)return;
