@@ -32,7 +32,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .wrap{max-width:760px;margin:0 auto}
 .row1{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
 h1{font-size:22px;margin:0;font-weight:800;letter-spacing:-.01em}
-.st{font-size:13px;color:var(--mute)}.st.ok{color:#0a8a4a}
+.st{font-size:13px;color:var(--mute)}.st.tap{color:var(--acc);font-weight:600;cursor:pointer;text-decoration:underline}.st.ok{color:#0a8a4a}
 .sb{display:flex;gap:8px;margin-top:10px}
 #q{flex:1;font-size:20px;padding:12px 14px;border:1.5px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);min-height:50px}
 #q:focus{border-color:var(--acc);outline:none}
@@ -455,7 +455,7 @@ async function search(raw){
   const NAMEL={en:'English',fr:'Français',ar:'العربية',ja:'日本語'};
   const optLabel=id=>{const [l,w,r]=id.split('|');if(!w)return esc(NAMEL[l]);const multiLang=new Set(opts.map(o=>o.split('|')[0])).size>1;
     const word=l==='ja'?esc(w)+(r&&r!==w?` <small>${esc(r)}</small>`:''):`<span class="ar">${esc(w)}</span>`+(r?` <small>${esc(labText(r))}</small>`:'');return (multiLang?esc(NAMEL[l])+' · ':'')+word};
-  if(opts.length>1&&!keepF.length)html=`<div class="lsw"><span>Showing</span>${opts.slice(0,6).map(o=>`<button class="lpk" data-lang-pick="${esc(o)}" aria-pressed="${o===pick}">${optLabel(o)}</button>`).join('')}</div>`+html;
+  if(opts.length>1&&(base===res||!keepF.length))html=`<div class="lsw"><span>Showing</span>${opts.slice(0,6).map(o=>`<button class="lpk" data-lang-pick="${esc(o)}" aria-pressed="${o===pick}">${optLabel(o)}</button>`).join('')}</div>`+html;
   if(model)html+=modelHTML(model);
   if(formNote)html+=formNote;
   if(guess.length)html+=`<div class="form">Did you also mean ${guess.slice(0,3).map(([c,n])=>`<a data-s="${esc(n)}">${esc(n)}</a>`).join(', ')}?</div>`;
@@ -688,7 +688,7 @@ async function saveAll(){
 }
 async function status(){
   const n=await savedCount();const ok=META&&n>=files().length;
-  st.textContent=ok?'Ready offline ✓':'Ready (online)';st.classList.toggle('ok',!!ok);
+  st.textContent=ok?'Ready offline ✓':(n>0?'Tap to finish offline save':'Ready (online)');st.classList.toggle('ok',!!ok);st.classList.toggle('tap',!ok&&n>0);
 }
 
 const deacc=t=>String(t).normalize('NFD').replace(/[\u0300-\u036f]/g,'').normalize('NFC');
@@ -768,6 +768,7 @@ $('sbg').addEventListener('click',closeEx);$('scl').addEventListener('click',clo
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeEx()});
 $('sheet').addEventListener('click',e=>{const b=e.target.closest('[data-say]');if(b){say(b.dataset.say,b.dataset.lang,b);return}const a=e.target.closest('[data-s]');if(a){closeEx();q.value=a.dataset.s;search(q.value);scrollTo(0,0)}});
 
+st.addEventListener('click',()=>{if(st.classList.contains('tap'))saveAll()});
 /* ---------- events ---------- */
 let t=null;
 q.addEventListener('input',()=>{clearTimeout(t);t=setTimeout(()=>search(q.value),220)});
