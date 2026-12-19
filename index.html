@@ -660,7 +660,7 @@ function home(){
 }
 
 /* ---------- offline saving ---------- */
-function files(){const f=[];for(let i=0;i<META.k.length;i++)f.push(PFX+'k'+i);for(let i=0;i<META.e.length;i++)f.push(PFX+'e'+i);if(XM){for(let i=0;i<XM.k.length;i++)f.push(PFX+'xk'+i);for(let i=0;i<XM.s.length;i++)f.push(PFX+'xs'+i)}if(FM){for(let i=0;i<FM.k.length;i++)f.push(PFX+'f'+i)}return f.map(x=>x+'.json')}
+function files(){const f=[];for(let i=0;i<META.k.length;i++)f.push(PFX+'k'+i);for(let i=0;i<META.e.length;i++)f.push(PFX+'e'+i);if(XM){for(let i=0;i<XM.k.length;i++)f.push(PFX+'xk'+i);for(let i=0;i<XM.s.length;i++)f.push(PFX+'xs'+i)}if(FM){for(let i=0;i<FM.k.length;i++)f.push(PFX+'f'+(FM.v?FM.v+'_':'')+i)}return f.map(x=>x+'.json')}
 async function savedCount(){
   if(!('caches' in window))return -1;
   try{const c=await caches.open(DATA);const ks=await c.keys();return ks.length}catch(e){return -1}
@@ -670,7 +670,7 @@ async function offlineBox(){
   const box=$('offbox');if(!box||!META)return;
   const n=await savedCount(),total=files().length;
   if(n<0||!navigator.serviceWorker){box.innerHTML='<p class="help">Offline saving needs the app to be opened from its own website.</p>';return}
-  if(n>=total){box.innerHTML='';return}
+  const miss=await missingFiles();if(miss&&miss.length===0){box.innerHTML='';return}
   box.innerHTML=`<p class="help">To use it without internet, save the dictionary to this phone once (about 280 MB of storage; the download is smaller).</p><button class="save" id="save">${n?'Continue saving for offline':'Save for offline use'}</button>`;
 }
 async function saveAll(){
@@ -683,11 +683,15 @@ async function saveAll(){
     }
     done++;$('bar').style.width=(done/list.length*100)+'%';st.textContent=`Saving for offline: ${Math.round(done/list.length*100)}%`;
   }
+  try{const keep=new Set(list);for(const r of await c.keys()){const nm=new URL(r.url).pathname.split('/').pop();if(!keep.has(nm))await c.delete(r)}}catch(e){}
   try{await navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
   $('prog').classList.add('done');saving=false;status();offlineBox();
 }
+async function missingFiles(){
+  try{const c=await caches.open(DATA);const have=new Set((await c.keys()).map(r=>new URL(r.url).pathname.split('/').pop()));return files().filter(f=>!have.has(f))}catch(e){return null}
+}
 async function status(){
-  const n=await savedCount();const ok=META&&n>=files().length;
+  const n=await savedCount();const miss=META?await missingFiles():null;const ok=META&&miss&&miss.length===0;
   st.textContent=ok?'Ready offline ✓':(n>0?'Tap to finish offline save':'Ready (online)');st.classList.toggle('ok',!!ok);st.classList.toggle('tap',!ok&&n>0);
 }
 
@@ -716,7 +720,7 @@ async function getFill(w){
   try{
     const m=await fmeta();const k=norm(w);
     const i=Math.max(0,bin(m.k,k,x=>x)-(m.k[bin(m.k,k,x=>x)]===k?0:1));
-    const rows=await shard(PFX+'f'+i);const p=bin(rows,k,r=>r[0]);
+    const rows=await shard(PFX+'f'+(m.v?m.v+'_':'')+i);const p=bin(rows,k,r=>r[0]);
     return rows[p]&&rows[p][0]===k?rows[p][1]:null;
   }catch(e){return null}
 }
